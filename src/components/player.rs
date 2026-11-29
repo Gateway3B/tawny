@@ -2102,6 +2102,9 @@ fn VideoDetailInner(id: String) -> Element {
     let details_loading =
         details_resource.pending() || (details_need_retry() && details_retries() < 2);
 
+    // Read so the byline redraws its time when the viewer's zone is known.
+    let _zone = crate::models::LOCAL_UTC_OFFSET();
+
     rsx! {
         // The sheet itself: this is what slides up over the shell and back
         // down off it, so it is the overlay region.

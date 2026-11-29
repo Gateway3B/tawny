@@ -3,11 +3,23 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 /// The viewer's offset from UTC, east positive. Rust cannot find it reliably
 /// in a WebView (wasm has no zone database, Android hides it), so the shell
-/// asks the page once at startup. Until then times read as UTC.
+/// asks the page at startup. Until then times read as UTC.
 static LOCAL_UTC_OFFSET_MINUTES: AtomicI32 = AtomicI32::new(0);
+
+/// The same offset, for components that draw times to subscribe to. The
+/// labels read the atomic, which works off the Dioxus runtime (the server, its
+/// tests); a card that read only that kept UTC for as long as it lived when the
+/// answer landed after its first render, which a slow native start-up made the
+/// usual case.
+pub static LOCAL_UTC_OFFSET: dioxus::prelude::GlobalSignal<i32> =
+    dioxus::prelude::Signal::global(|| 0);
 
 pub fn set_local_utc_offset_minutes(minutes: i32) {
     LOCAL_UTC_OFFSET_MINUTES.store(minutes, Ordering::Relaxed);
+    use dioxus::prelude::ReadableExt;
+    if *LOCAL_UTC_OFFSET.peek() != minutes {
+        *LOCAL_UTC_OFFSET.write() = minutes;
+    }
 }
 
 /// Leads a stored publish date that is only approximate: the moment a

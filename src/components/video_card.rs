@@ -155,6 +155,8 @@ pub fn VideoCard(
     let end_kind = app_state.swipe_action_kind(false);
     let channel_avatar_url = video.channel_avatar_url.clone();
     let progress = video.progress_percent();
+    // Read so the card redraws its time when the viewer's zone is known.
+    let _zone = crate::models::LOCAL_UTC_OFFSET();
     let stats = video.stats_label();
 
     let open = {

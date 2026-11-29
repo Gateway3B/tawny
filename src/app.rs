@@ -274,14 +274,17 @@ fn ThemedApp() -> Element {
         });
     });
 
-    // Card times are shown in the viewer's zone. The effect reads no signal, so
-    // it asks once; cards drawn before the answer lands show UTC until their
-    // next render.
+    // Card times are shown in the viewer's zone; cards subscribe to
+    // `LOCAL_UTC_OFFSET` and redraw when the answer lands. An eval whose
+    // answer fails (the page reloading under it on native) is asked again.
     use_effect(move || {
         spawn(async move {
-            let mut eval = document::eval("dioxus.send(-new Date().getTimezoneOffset());");
-            if let Ok(minutes) = eval.recv::<i32>().await {
-                crate::models::set_local_utc_offset_minutes(minutes);
+            for _ in 0..3 {
+                let mut eval = document::eval("dioxus.send(-new Date().getTimezoneOffset());");
+                if let Ok(minutes) = eval.recv::<i32>().await {
+                    crate::models::set_local_utc_offset_minutes(minutes);
+                    return;
+                }
             }
         });
     });
