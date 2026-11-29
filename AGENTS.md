@@ -241,9 +241,10 @@ The full guide, with examples from this code, is
 
 ## Verifying in a browser
 
-Do not start `dx serve` commands on your own. Use the provided server on port
-8080 for verification. Stop the watcher before editing Rust to avoid broken hot
-updates, and have the server restarted after the edits are ready.
+Start the dev server yourself whenever a change needs checking in a browser;
+do not wait to be given one. Reuse one already running on `:8080` (or the
+`tawny-8081` configuration in `.claude/launch.json`). Stop it before editing
+Rust to avoid broken hot updates, and start it again once the edits are ready.
 
 ```bash
 just db-up
