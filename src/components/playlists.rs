@@ -182,6 +182,10 @@ fn PlaylistCollage(
 #[component]
 fn DownloadsCard() -> Element {
     let app_state = use_context::<AppState>();
+    // Made once: the card redraws on every tick of a download under way.
+    let open = use_callback(move |_: MouseEvent| {
+        spawn(animated_navigate(Route::Downloads {}));
+    });
     if !(app_state.downloads_supported)() {
         return rsx! {};
     }
@@ -225,7 +229,7 @@ fn DownloadsCard() -> Element {
             media: rsx! {
                 PlaylistCollage { thumbnails, empty_icon: rsx! { Download { size: 30 } } }
             },
-            onclick: move |_| { spawn(animated_navigate(Route::Downloads {})); },
+            onclick: open,
         }
     }
 }

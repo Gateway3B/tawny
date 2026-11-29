@@ -44,6 +44,32 @@ pub fn Downloads() -> Element {
             .collect::<Vec<Video>>()
     });
     let mut remove_all_open = use_signal(|| false);
+    // This page redraws on every tick of a download under way, so its
+    // handlers are made once and read what they need when they run: rebuilt
+    // each render, they panicked in `Callback::__point_to` mid-download.
+    let retry_failed = use_callback(move |_: MouseEvent| {
+        let failed = app_state
+            .downloads
+            .peek()
+            .iter()
+            .filter(|entry| entry.state == DownloadState::Failed)
+            .filter_map(|entry| entry.video.clone())
+            .collect::<Vec<Video>>();
+        let title = if failed.len() == 1 {
+            "Retry 1 download".to_string()
+        } else {
+            format!("Retry {} downloads", failed.len())
+        };
+        app_state.open_bulk_download(title, failed);
+    });
+    let ask_remove_all = use_callback(move |_: MouseEvent| remove_all_open.set(true));
+    let remove_all = use_callback(move |_: ()| {
+        remove_all_open.set(false);
+        spawn(async move {
+            remove_all_downloads(app_state).await;
+            app_state.show_toast("All downloads removed", Color::Neutral);
+        });
+    });
     // What the page holds, then what is waiting its turn: the queue is this
     // app's, not the page's, so it is shown from here.
     let entries = merged_entries(
@@ -61,12 +87,10 @@ pub fn Downloads() -> Element {
         .count();
     // Under way or failed, or kept without the video it was of: these need a
     // progress bar or a way to cancel, which a video card has no place for.
-    let failed = entries
+    let failed_count = entries
         .iter()
-        .filter(|entry| entry.state == DownloadState::Failed)
-        .filter_map(|entry| entry.video.clone())
-        .collect::<Vec<Video>>();
-    let failed_count = failed.len();
+        .filter(|entry| entry.state == DownloadState::Failed && entry.video.is_some())
+        .count();
     let total = entries.len();
     let pending = entries
         .into_iter()
@@ -103,14 +127,7 @@ pub fn Downloads() -> Element {
                                 fill: ButtonFill::Outline,
                                 size: ButtonSize::Sm,
                                 start: rsx! { RotateCw { size: 15 } },
-                                onclick: move |_| {
-                                    let title = if failed.len() == 1 {
-                                        "Retry 1 download".to_string()
-                                    } else {
-                                        format!("Retry {} downloads", failed.len())
-                                    };
-                                    app_state.open_bulk_download(title, failed.clone());
-                                },
+                                onclick: retry_failed,
                                 if failed_count == 1 { "Retry failed" } else { "Retry {failed_count} failed" }
                             }
                         }
@@ -119,7 +136,7 @@ pub fn Downloads() -> Element {
                             color: Color::Danger,
                             size: ButtonSize::Sm,
                             start: rsx! { Trash2 { size: 15 } },
-                            onclick: move |_| remove_all_open.set(true),
+                            onclick: ask_remove_all,
                             "Remove all"
                         }
                     }
@@ -134,7 +151,7 @@ pub fn Downloads() -> Element {
                         }
                     }
                     if !kept.read().is_empty() {
-                        VideoGrid { videos: kept }
+                        VideoGrid { videos: kept, removes_download: true }
                     }
                 }
             }
@@ -148,13 +165,7 @@ pub fn Downloads() -> Element {
                 },
                 confirm_label: "Remove all",
                 destructive: true,
-                on_confirm: move |_| {
-                    remove_all_open.set(false);
-                    spawn(async move {
-                        remove_all_downloads(app_state).await;
-                        app_state.show_toast("All downloads removed", Color::Neutral);
-                    });
-                },
+                on_confirm: remove_all,
             }
         }
     }
@@ -194,32 +205,64 @@ fn DownloadRow(entry: DownloadEntry) -> Element {
     };
     let downloading = entry.pending();
     let failed = entry.state == DownloadState::Failed;
-    let open_video = entry.video.clone();
-    let open_id = entry.video_id.clone();
-    let remove_id = entry.video_id.clone();
     let remove_title = entry.title();
-    let retry_video = entry.video.clone();
+    let can_retry = failed && entry.video.is_some();
     let remove_label = if downloading {
         format!("Cancel downloading {remove_title}")
     } else {
         format!("Remove {remove_title}")
     };
-    let remove = move || {
-        let id = remove_id.clone();
-        spawn(async move {
-            remove_download(app_state, &id).await;
-            app_state.show_toast(
-                if downloading {
-                    "Download cancelled"
-                } else {
-                    "Download removed"
-                },
-                Color::Neutral,
-            );
-        });
-    };
-    let desktop_remove = remove.clone();
     let desktop_remove_label = remove_label.clone();
+    // A row under way is redrawn with every tick of its progress, so its
+    // handlers are made once (see the Downloads page) and use_callback hands
+    // them this render's entry.
+    let remove = use_callback({
+        let id = entry.video_id.clone();
+        move |event: MouseEvent| {
+            event.stop_propagation();
+            let id = id.clone();
+            spawn(async move {
+                remove_download(app_state, &id).await;
+                app_state.show_toast(
+                    if downloading {
+                        "Download cancelled"
+                    } else {
+                        "Download removed"
+                    },
+                    Color::Neutral,
+                );
+            });
+        }
+    });
+    let retry = use_callback({
+        let video = entry.video.clone();
+        move |event: MouseEvent| {
+            event.stop_propagation();
+            if let Some(video) = video.clone() {
+                app_state.open_download(video);
+            }
+        }
+    });
+    let open = use_callback({
+        let video = entry.video.clone();
+        let id = entry.video_id.clone();
+        move |_: MouseEvent| {
+            // A failed download is tapped to try it again: the sheet offers
+            // the qualities afresh, since the one that failed on a weak
+            // connection may be the wrong one to ask for twice.
+            if failed && let Some(video) = video.clone() {
+                app_state.open_download(video);
+                return;
+            }
+            // A kept video opens in the player straight away, without
+            // waiting for the watch page to ask the server about it.
+            if let Some(video) = video.clone() {
+                app_state.record_history(&video.id);
+                app_state.play(video);
+            }
+            spawn(animated_navigate(Route::VideoDetail { id: id.clone() }));
+        }
+    });
 
     rsx! {
         div { class: "video-card-frame",
@@ -247,10 +290,7 @@ fn DownloadRow(entry: DownloadEntry) -> Element {
                         // and drawn the same, so the two pages read alike.
                         div {
                             class: "video-card-remove video-card-remove-touch absolute top-0 right-0 p-2",
-                            onclick: move |event: MouseEvent| {
-                                event.stop_propagation();
-                                remove();
-                            },
+                            onclick: remove,
                             Button { color: Color::Neutral, aria_label: remove_label,
                                 if downloading {
                                     X { size: 20 }
@@ -265,36 +305,18 @@ fn DownloadRow(entry: DownloadEntry) -> Element {
                     Avatar { name: channel.clone(), src: avatar, size: AvatarSize::Sm }
                 },
                 end: rsx! {
-                    if failed && let Some(video) = retry_video.clone() {
+                    if can_retry {
                         Button {
                             fill: ButtonFill::Clear,
                             color: Color::Neutral,
                             size: ButtonSize::Sm,
                             aria_label: format!("Try downloading {remove_title} again"),
-                            onclick: move |event: MouseEvent| {
-                                event.stop_propagation();
-                                app_state.open_download(video.clone());
-                            },
+                            onclick: retry,
                             RotateCw { size: 18 }
                         }
                     }
                 },
-                onclick: move |_| {
-                    // A failed download is tapped to try it again: the sheet
-                    // offers the qualities afresh, since the one that failed on a
-                    // weak connection may be the wrong one to ask for twice.
-                    if failed && let Some(video) = open_video.clone() {
-                        app_state.open_download(video);
-                        return;
-                    }
-                    // A kept video opens in the player straight away, without
-                    // waiting for the watch page to ask the server about it.
-                    if let Some(video) = open_video.clone() {
-                        app_state.record_history(&video.id);
-                        app_state.play(video);
-                    }
-                    spawn(animated_navigate(Route::VideoDetail { id: open_id.clone() }));
-                },
+                onclick: open,
                 div { class: "video-card-metadata",
                     span { class: "video-card-metadata-line",
                         if channel.is_empty() { "\u{00a0}" } else { "{channel}" }
@@ -307,7 +329,7 @@ fn DownloadRow(entry: DownloadEntry) -> Element {
                     size: ButtonSize::Sm,
                     color: Color::Neutral,
                     aria_label: desktop_remove_label,
-                    onclick: move |_| desktop_remove(),
+                    onclick: remove,
                     if downloading {
                         X { size: 15 }
                     } else {
@@ -335,6 +357,9 @@ fn spawn_export(app_state: AppState, entry: DownloadEntry) {
 pub fn DownloadButton(video: ReadSignal<Video>) -> Element {
     let app_state = use_context::<AppState>();
     let entry = use_download_entry(use_memo(move || Some(video.read().id.clone())));
+    // The label counts up while the download runs, redrawing the button each
+    // time, so its handler is made once.
+    let open = use_callback(move |_: MouseEvent| app_state.open_download(video.peek().clone()));
 
     // A live stream has no end to keep, and some browsers cannot keep anything.
     if video.read().is_live || !(app_state.downloads_supported)() {
@@ -360,7 +385,7 @@ pub fn DownloadButton(video: ReadSignal<Video>) -> Element {
             color: if state == Some(DownloadState::Done) { Color::Success } else { Color::Neutral },
             size: ButtonSize::Sm,
             start: icon,
-            onclick: move |_| app_state.open_download(video.peek().clone()),
+            onclick: open,
             "{label}"
         }
     }
@@ -425,7 +450,17 @@ pub fn DownloadSheet() -> Element {
             );
         }
     });
-    let remove = use_callback(move |_: ()| {
+    let export = use_callback(move |_: MouseEvent| {
+        app_state.download_open.set(false);
+        if let Some(entry) = entry.peek().clone() {
+            spawn_export(app_state, entry);
+        }
+    });
+    let show_all = use_callback(move |_: MouseEvent| {
+        app_state.download_open.set(false);
+        spawn(animated_navigate(Route::Downloads {}));
+    });
+    let remove = use_callback(move |_: MouseEvent| {
         app_state.download_open.set(false);
         let Some(id) = video_id.peek().clone() else {
             return;
@@ -465,13 +500,7 @@ pub fn DownloadSheet() -> Element {
                                     expand: ButtonExpand::Block,
                                     fill: ButtonFill::Outline,
                                     start: rsx! { FileOutput { size: 17 } },
-                                    onclick: {
-                                        let entry = entry.clone();
-                                        move |_| {
-                                            app_state.download_open.set(false);
-                                            spawn_export(app_state, entry.clone());
-                                        }
-                                    },
+                                    onclick: export,
                                     if entry.quality == "Audio only" { "Export audio" } else { "Export video" }
                                 }
                             }
@@ -480,16 +509,13 @@ pub fn DownloadSheet() -> Element {
                                 fill: ButtonFill::Outline,
                                 color: Color::Danger,
                                 start: rsx! { Trash2 { size: 17 } },
-                                onclick: move |_| remove(()),
+                                onclick: remove,
                                 if entry.pending() { "Cancel download" } else { "Remove download" }
                             }
                             Button {
                                 expand: ButtonExpand::Block,
                                 fill: ButtonFill::Clear,
-                                onclick: move |_| {
-                                    app_state.download_open.set(false);
-                                    spawn(animated_navigate(Route::Downloads {}));
-                                },
+                                onclick: show_all,
                                 "All downloads"
                             }
                         }
@@ -499,17 +525,7 @@ pub fn DownloadSheet() -> Element {
                             if let Some(failed) = failed {
                                 Text { color: Color::Danger, "{failed.summary()}" }
                             }
-                            List { lines: ListLines::Inset,
-                                for quality in DownloadQuality::ALL {
-                                    Item {
-                                        key: "{quality.label()}",
-                                        label: quality.label(),
-                                        description: quality.description(),
-                                        detail: ItemDetail::Show,
-                                        onclick: move |_| start(quality),
-                                    }
-                                }
-                            }
+                            QualityList { on_pick: start }
                         }
                     },
                 }
@@ -575,16 +591,27 @@ pub fn BulkDownloadSheet() -> Element {
         BottomSheet { open: app_state.bulk_download_open, title: "{title}", class: "player-sheet", max_height: "74dvh",
             Stack { gap: Space::Sm,
                 Text { tone: TextTone::Secondary, "{summary}" }
-                List { lines: ListLines::Inset,
-                    for quality in DownloadQuality::ALL {
-                        Item {
-                            key: "{quality.label()}",
-                            label: quality.label(),
-                            description: quality.description(),
-                            detail: ItemDetail::Show,
-                            onclick: move |_| start(quality),
-                        }
-                    }
+                QualityList { on_pick: start }
+            }
+        }
+    }
+}
+
+/// The qualities a download can be kept at. Its own component so that the
+/// sheets around it, which redraw with every tick of a download, do not
+/// rebuild a handler per row each time: its only prop is a `use_callback`,
+/// which stays the same, so it renders once.
+#[component]
+fn QualityList(on_pick: Callback<DownloadQuality>) -> Element {
+    rsx! {
+        List { lines: ListLines::Inset,
+            for quality in DownloadQuality::ALL {
+                Item {
+                    key: "{quality.label()}",
+                    label: quality.label(),
+                    description: quality.description(),
+                    detail: ItemDetail::Show,
+                    onclick: move |_| on_pick.call(quality),
                 }
             }
         }

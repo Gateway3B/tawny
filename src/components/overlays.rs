@@ -27,6 +27,46 @@ fn timestamp_label(seconds: u64) -> String {
     }
 }
 
+/// The video actions sheet's Download row, with what this device already
+/// holds of the video beside it.
+///
+/// Its own component because the downloads list changes several times a
+/// second while one is under way. Read in [`AppOverlays`], every tick redrew
+/// the whole sheet - kept mounted after it closes - and re-pointed each of its
+/// inline handlers, which panicked in `Callback::__point_to` and took the app
+/// down mid-download.
+#[component]
+fn DownloadActionItem(video: ReadSignal<crate::models::Video>) -> Element {
+    let mut app_state = use_context::<AppState>();
+    let note = use_memo(move || {
+        let id = video.read().id.clone();
+        app_state
+            .downloads
+            .read()
+            .iter()
+            .find(|entry| entry.video_id == id)
+            .map(|entry| match entry.state {
+                crate::downloads::DownloadState::Done => {
+                    format!("Downloaded · {}", entry.summary())
+                }
+                _ => entry.summary(),
+            })
+    });
+    let open = use_callback(move |_: MouseEvent| {
+        app_state.video_actions_open.set(false);
+        app_state.open_download(video.peek().clone());
+    });
+
+    rsx! {
+        Item {
+            start: rsx! { Download { size: 18 } },
+            label: "Download",
+            description: note(),
+            onclick: open,
+        }
+    }
+}
+
 #[component]
 pub fn AppOverlays() -> Element {
     let mut app_state = use_context::<AppState>();
@@ -78,11 +118,6 @@ pub fn AppOverlays() -> Element {
                     let share_video = video.clone();
                     let download_video = video.clone();
                     let remove_video = video.clone();
-                    // What this device already holds of it, said beside the row.
-                    let download_note = app_state.downloads.read().iter().find(|entry| entry.video_id == video.id).map(|entry| match entry.state {
-                        crate::downloads::DownloadState::Done => format!("Downloaded · {}", entry.summary()),
-                        _ => entry.summary(),
-                    });
                     let can_download = !video.is_live && (app_state.downloads_supported)();
                     let group_channel_id = video.channel_id.clone();
                     let group_channel_name = video.channel_name.clone();
@@ -166,15 +201,7 @@ pub fn AppOverlays() -> Element {
                                     },
                                 }
                                 if can_download {
-                                    Item {
-                                        start: rsx! { Download { size: 18 } },
-                                        label: "Download",
-                                        description: download_note,
-                                        onclick: move |_| {
-                                            app_state.video_actions_open.set(false);
-                                            app_state.open_download(download_video.clone());
-                                        },
-                                    }
+                                    DownloadActionItem { video: download_video }
                                 }
                                 if follows_channel {
                                     Item {

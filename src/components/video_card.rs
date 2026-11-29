@@ -48,6 +48,10 @@ pub fn VideoGrid(
     playlist_id: Option<String>,
     shorts_layout: Option<bool>,
     #[props(default)] in_grid: bool,
+    /// Every card is a download on this device, with a remove button where
+    /// a playlist's cards have theirs.
+    #[props(default)]
+    removes_download: bool,
 ) -> Element {
     let shorts = shorts_layout.unwrap_or(false);
     let empty_copy =
@@ -75,7 +79,7 @@ pub fn VideoGrid(
 
     let cards = rsx! {
         for video in videos.iter().take(limit) {
-            VideoCard { key: "{video.id}", video: video.clone(), playlist_id: playlist_id.clone(), short: shorts }
+            VideoCard { key: "{video.id}", video: video.clone(), playlist_id: playlist_id.clone(), short: shorts, removes_download }
         }
     };
 
@@ -137,6 +141,13 @@ pub fn VideoGridSkeleton(
     }
 }
 
+/// What a card's remove button takes the video out of.
+#[derive(Clone)]
+enum Removal {
+    FromPlaylist(String),
+    Download,
+}
+
 #[component]
 pub fn VideoCard(
     video: Video,
@@ -147,6 +158,10 @@ pub fn VideoCard(
     playlist_id: Option<String>,
     /// Draw the thumbnail portrait, for Shorts.
     short: Option<bool>,
+    /// This card is a video kept on the device: its remove deletes the
+    /// download. A playlist's remove wins if both are set.
+    #[props(default)]
+    removes_download: bool,
 ) -> Element {
     let mut app_state = use_context::<AppState>();
     let start_action = app_state.swipe_action_label(true);
@@ -196,10 +211,29 @@ pub fn VideoCard(
     // Holding the card opens the same menu as its ⋮.
     let mut hold_menu = open_menu.clone();
     let mut tap_menu = open_menu;
-    let remove = playlist_id.clone().map(|playlist_id| {
+    let removal = match playlist_id.clone() {
+        Some(playlist_id) => Some(Removal::FromPlaylist(playlist_id)),
+        None if removes_download => Some(Removal::Download),
+        None => None,
+    };
+    let remove_label = match removal {
+        Some(Removal::FromPlaylist(_)) => "Remove from playlist",
+        Some(Removal::Download) => "Remove download",
+        None => "",
+    };
+    let remove = removal.map(|removal| {
         let video = video.clone();
-        move |_: ()| {
-            app_state.remove_from_playlist(&video, &playlist_id);
+        move |_: ()| match &removal {
+            Removal::FromPlaylist(playlist_id) => {
+                app_state.remove_from_playlist(&video, playlist_id);
+            }
+            Removal::Download => {
+                let id = video.id.clone();
+                spawn(async move {
+                    crate::downloads::remove_download(app_state, &id).await;
+                    app_state.show_toast("Download removed", Color::Neutral);
+                });
+            }
         }
     });
 
@@ -295,7 +329,7 @@ pub fn VideoCard(
                                         event.stop_propagation();
                                         remove(());
                                     },
-                                    Button { color: Color::Neutral, aria_label: "Remove from playlist",
+                                    Button { color: Color::Neutral, aria_label: remove_label,
                                         Trash2 { size: 20 }
                                     }
                                 }
@@ -354,7 +388,7 @@ pub fn VideoCard(
                     Button {
                         size: ButtonSize::Sm,
                         color: Color::Neutral,
-                        aria_label: "Remove from playlist",
+                        aria_label: remove_label,
                         onclick: move |_| remove(()),
                         Trash2 { size: 15 }
                     }
