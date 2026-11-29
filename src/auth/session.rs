@@ -6,7 +6,11 @@
 //! exists. `AppStateProvider` bootstraps the session here; a first launch
 //! refetches every cached read once its guest account exists.
 
-use dioxus::{core::Task, prelude::*};
+use dioxus::{
+    core::{CapturedError, Task},
+    fullstack::ServerFnError,
+    prelude::*,
+};
 
 use crate::{
     api::{create_guest_account, current_account},
@@ -49,8 +53,11 @@ impl Session {
         self.status.set(SessionStatus::Ready);
     }
 
+    /// Signing out, or changing account or backend: the remembered account
+    /// must not come back the next time the server cannot be reached.
     pub fn forget(&mut self) {
         self.account.set(None);
+        forget_remembered_account();
     }
 
     /// A native WebView reload keeps this Rust state alive. Reconnect through
@@ -89,12 +96,37 @@ pub fn use_session_provider() -> Session {
             if connection > 0 {
                 g3_cache::set_cache_owner(None).await;
             }
-            match connect().await {
-                Ok(account) => {
-                    session.adopt(account);
-                    g3_cache::invalidate_all_cached();
+            let mut retries = None;
+            loop {
+                match connect().await {
+                    Ok(account) => {
+                        remember_account(&account);
+                        session.adopt(account);
+                        g3_cache::invalidate_all_cached();
+                        return;
+                    }
+                    Err(ConnectError::Unreachable(error)) => {
+                        // Connected before, and only the network is missing: carry
+                        // on as that account with what the device cached, and
+                        // confirm it once the server answers. The setup screen is
+                        // for a backend never reached, not a phone on a train.
+                        let Some(account) = remembered_account().await else {
+                            session.status.set(SessionStatus::Failed(error));
+                            return;
+                        };
+                        if !session.matches(&account.id) {
+                            session.adopt(account);
+                        }
+                        let retries = retries.get_or_insert_with(|| document::eval(RETRY_WHEN_JS));
+                        if retries.recv::<bool>().await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(ConnectError::Refused(error)) => {
+                        session.status.set(SessionStatus::Failed(error));
+                        return;
+                    }
                 }
-                Err(error) => session.status.set(SessionStatus::Failed(error)),
             }
         });
         pending.set(Some(task));
@@ -103,15 +135,55 @@ pub fn use_session_provider() -> Session {
     session
 }
 
-async fn connect() -> Result<Account, String> {
+/// Why a connection attempt did not produce an account.
+enum ConnectError {
+    /// The server was not reached or did not answer. A missing network looks
+    /// like this, and a remembered account can stand in until it is back.
+    Unreachable(String),
+    /// The server answered, and would not give this device an account.
+    Refused(String),
+}
+
+const COULD_NOT_CONNECT: &str =
+    "Could not connect to Tawny. Check the server address and try again.";
+
+/// Wakes a remembered but unconfirmed session to try again: when the device
+/// says it is online, when the app comes back into view, and every so often.
+const RETRY_WHEN_JS: &str = r#"
+let waiting = null;
+const retry = () => {
+    if (waiting) return;
+    waiting = setTimeout(() => { waiting = null; dioxus.send(true); }, 500);
+};
+window.addEventListener('online', retry);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') retry();
+});
+setInterval(() => { if (document.visibilityState === 'visible') retry(); }, 15000);
+await new Promise(() => {});
+"#;
+
+async fn connect() -> Result<Account, ConnectError> {
     use futures_util::future::{Either, select};
 
     let request = Box::pin(async {
-        if let Ok(account) = current_account().await {
-            return Ok(account);
+        match current_account().await {
+            Ok(account) => return Ok(account),
+            // Only a server that answered gets to decide there is no session.
+            // A request that never arrived says nothing about it, and a guest
+            // minted on a connection that came back between the two calls
+            // replaced the signed-in account with an empty one.
+            Err(error) if is_unreachable(&error) => {
+                return Err(ConnectError::Unreachable(COULD_NOT_CONNECT.into()));
+            }
+            Err(_) => {}
         }
-        create_guest_account().await.map_err(|_| {
-            "Could not connect to Tawny. Check the server address and try again.".to_string()
+        create_guest_account().await.map_err(|error| {
+            if is_unreachable(&error) {
+                ConnectError::Unreachable(COULD_NOT_CONNECT.into())
+            } else {
+                ConnectError::Refused(COULD_NOT_CONNECT.into())
+            }
         })
     });
     // Bound the whole attempt, including a server that accepts a connection
@@ -121,11 +193,52 @@ async fn connect() -> Result<Account, String> {
             "await new Promise(resolve => setTimeout(resolve, 20000)); dioxus.send(true);",
         );
         let _ = timer.recv::<bool>().await;
-        Err("Connection timed out. Check your internet connection and try again.".to_string())
+        Err(ConnectError::Unreachable(
+            "Connection timed out. Check your internet connection and try again.".to_string(),
+        ))
     });
     match select(request, deadline).await {
         Either::Left((result, _)) | Either::Right((result, _)) => result,
     }
+}
+
+/// The request never got an answer from Tawny itself.
+fn is_unreachable(error: &CapturedError) -> bool {
+    match error.downcast_ref::<ServerFnError>() {
+        Some(ServerFnError::Request(_) | ServerFnError::StreamError(_)) => true,
+        // A proxy or tunnel in front of the server answering for it.
+        Some(ServerFnError::ServerError { code, .. }) => (502..=504).contains(code),
+        Some(_) => false,
+        None => true,
+    }
+}
+
+/// The account this device last connected as, so that a launch without a
+/// network still opens the library it cached.
+const REMEMBERED_ACCOUNT_KEY: &str = "tawny-account-v1";
+
+fn remember_account(account: &Account) {
+    let Ok(serialized) = serde_json::to_string(account) else {
+        return;
+    };
+    let literal = serde_json::to_string(&serialized).expect("a string is a valid JS literal");
+    document::eval(&format!(
+        "window.localStorage.setItem({REMEMBERED_ACCOUNT_KEY:?}, {literal});"
+    ));
+}
+
+fn forget_remembered_account() {
+    document::eval(&format!(
+        "window.localStorage.removeItem({REMEMBERED_ACCOUNT_KEY:?});"
+    ));
+}
+
+async fn remembered_account() -> Option<Account> {
+    let mut eval = document::eval(&format!(
+        "dioxus.send(window.localStorage.getItem({REMEMBERED_ACCOUNT_KEY:?}) ?? '');"
+    ));
+    let raw = eval.recv::<String>().await.ok()?;
+    serde_json::from_str(&raw).ok()
 }
 
 pub fn use_session() -> Session {
@@ -175,6 +288,28 @@ mod tests {
             readable("error decoding response body: invalid JSON at line 1"),
             "Something went wrong. Please try again."
         );
+    }
+
+    #[test]
+    fn only_a_server_that_answered_can_say_there_is_no_session() {
+        use dioxus::fullstack::RequestError;
+
+        let answered = |code| {
+            CapturedError::from(ServerFnError::ServerError {
+                message: "refused".into(),
+                code,
+                details: None,
+            })
+        };
+        // No network: keep the remembered account, mint no guest.
+        assert!(is_unreachable(&CapturedError::from(
+            ServerFnError::Request(RequestError::Request("offline".into()))
+        )));
+        assert!(is_unreachable(&answered(502)));
+        assert!(is_unreachable(&answered(504)));
+        // The server answered: no session, or no account behind it.
+        assert!(!is_unreachable(&answered(401)));
+        assert!(!is_unreachable(&answered(500)));
     }
 
     #[test]
