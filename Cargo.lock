@@ -3511,7 +3511,7 @@ dependencies = [
 [[package]]
 name = "g3-ui"
 version = "0.7.0"
-source = "git+https://github.com/g3techhq/g3-ui?branch=main#a2584a3574688a5edfc8fad9fd110070d8832c34"
+source = "git+https://github.com/g3techhq/g3-ui?branch=main#65756a29e6729e53a93832b1e7f9c9b31d8b78ef"
 dependencies = [
  "cfg-if",
  "chrono",
