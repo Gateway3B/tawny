@@ -299,6 +299,7 @@ fn UndoRemovalToast() -> Element {
     rsx! {
         g3_ui::Toast {
             open,
+            class: "tawny-undo-toast",
             message: "Removed from playlist",
             duration: g3_ui::ToastDuration::Long,
             on_dismiss: move |_| app_state.undo_removal.set(None),

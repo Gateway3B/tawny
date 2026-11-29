@@ -1900,6 +1900,40 @@ html[data-android-pip="true"] .persistent-player-stage iframe {
   }
 }
 
+/* A toast sits in the top layer, and a route transition's snapshots are drawn
+   above even that, so one showing when the page changed vanished for the
+   length of the slide and came back on the new page. Named, it is captured on
+   its own and held still above the snapshots, like the mini bar below. Only
+   while open: a closed toast is still in the page, and two elements with one
+   name make the browser skip the transition. The undo toast can be up beside
+   a queued one, so it has a name of its own. */
+html[data-route-transition] .g3-toast[data-state="open"] {
+  view-transition-name: toast;
+}
+
+html[data-route-transition] .g3-toast.tawny-undo-toast[data-state="open"] {
+  view-transition-name: undo-toast;
+}
+
+html[data-route-transition]::view-transition-group(toast),
+html[data-route-transition]::view-transition-group(undo-toast) {
+  animation: none;
+  z-index: 10001;
+}
+
+html[data-route-transition]::view-transition-old(toast),
+html[data-route-transition]::view-transition-new(toast),
+html[data-route-transition]::view-transition-old(undo-toast),
+html[data-route-transition]::view-transition-new(undo-toast) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-route-transition]::view-transition-old(toast):not(:only-child),
+html[data-route-transition]::view-transition-old(undo-toast):not(:only-child) {
+  opacity: 0;
+}
+
 /* The duration and watched badges sit on whatever the thumbnail happens to be.
    The default neutral badge is a translucent card colour, which vanishes on a
    bright frame, so over a picture it is a dark chip with light text. The LIVE
