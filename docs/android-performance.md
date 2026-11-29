@@ -80,3 +80,94 @@ Sources: [motion driver](https://docs.rs/dioxus-motion/0.4.0/src/dioxus_motion/l
 Virtualization can reduce work for a very large feed, but it does not repair
 competing scroll corrections. If introduced later, its spacer heights and
 item identities must preserve the same layout-based card anchor.
+
+## November 27, 2026: the web build inside the WebView (tried, reverted)
+
+The question: would the Android app be smoother if its UI were the **web
+build** (Rust as wasm, rendering inside the page) instead of the native build
+(Rust on the phone, rendering over the WebView bridge)? The idea came from the
+Dioxus server ("Wasm + Native", dman-os's dioxus-native + wasm work).
+
+### What was built
+
+A complete hosted mode, with every Android feature working:
+
+- **Host** (`hosted-host`): the Android app served the web build from an axum
+  server on 127.0.0.1, behind a per-launch secret cookie, and loaded it into
+  its own WebView. It proxied `/api/` to the chosen backend through g3-auth's
+  encrypted cookie jar, so the page never held the session.
+- **Guest** (`hosted`): the web client, its Android behaviour switched on.
+  g3-native-plugins forwarded plugin calls to the host
+  (`POST /__g3/native/<plugin>/<method>`); Tawny's own Android work (on-phone
+  playback, export, device backend, library moves) went to `/__tawny/<op>`.
+  Native-to-page events needed nothing: the Kotlin plugins already evaluate
+  script in whatever page the WebView shows.
+- About 1,000 new lines, ~210 changed in existing files, 43 cfg gates in
+  Tawny, and two Dioxus fork fixes (both kept, see below).
+
+### What it measured
+
+Release builds, same backend and account, a fresh Android 15 emulator
+(4 GB, WebView 124), 14 runs per interaction per build, alternating
+hosted/native/hosted/native. `scripts/measure-android.mjs` drives real touches
+with `adb shell input` and reads frame and Event Timing data over DevTools;
+"result" is the first frame showing the interaction's effect.
+
+| Interaction | Native | Hosted |
+| --- | --- | --- |
+| Swipe a card → "Playing next" | 77 ms (p90 112) | 15 ms (p90 16) |
+| Tap ⋮ → actions sheet | 108 ms | 79 ms |
+| Tap the Subscriptions tab | 113 ms | 98 ms |
+| Tap a card → player | 172 ms, 28 dropped frames | 222 ms, 64 dropped frames |
+| Rust handler blocking the page | ~5 ms | 40–60 ms |
+| Cold start to first feed card | 1.39 s | 1.98 s |
+
+Finger tracking and scrolling were the same in both: g3-ui's gesture scripts
+already keep them in the page.
+
+### Why it was reverted
+
+The gain is one thing: results that go through Rust arrive 30–60 ms sooner.
+Against it, Rust runs on the page's thread (heavy screens drop more frames),
+startup is ~0.6 s slower, and every plugin and Android-only feature needs two
+halves forever. The cheaper fix for the latency people feel is to confirm a
+swipe in the page at once (g3-ui's swipe script), not to move the renderer.
+
+### What to remember
+
+- **A synchronous call from the page to native code is a trap.** Several
+  plugin calls wait on Android's main thread; under load one took 360–520 ms.
+  A deep-link check polling once a second that way froze the page half of
+  every second. The same holds for any eval-and-wait bridge.
+- **The native build lost UI in a long session.** On one emulator, after about
+  an hour of use, the toast host was missing from the DOM: swipe actions
+  updated the queue but no toast ever drew; dates also showed in UTC there.
+  A fresh install drew both. See "Open native issues" below.
+- **dx:** `--fullstack false` did not stop a server build for an app whose
+  `dioxus` dependency enables `fullstack`, and on Windows a fat-LTO Android
+  release failed to link (the NDK clang read dx's response file with GNU
+  quoting and dropped every backslash). Both fixed in the fork.
+- Release Android builds have WebView debugging off; measuring one needs a
+  local, never-shipped change that calls `with_devtools(true)` in release.
+
+## Open native issues
+
+Seen on the native Android build during the November 2026 measurements.
+
+- **Times in UTC.** The shell asks the page for the viewer's offset at start-up
+  (`src/app.rs`). Cards read it from an atomic, so a card drawn before the
+  answer landed kept UTC until something else redrew it, and if the answer
+  never came it stayed UTC. Fixed: the offset is also a signal
+  (`models::LOCAL_UTC_OFFSET`) that the card and the player's byline read, so
+  they redraw when it lands, and a failed ask is retried.
+- **The toast host missing after a long session.** After about an hour on one
+  emulator, g3-ui's overlay host (`.g3-toast-host`) was not in the DOM at all:
+  swipe actions still changed the queue, but no toast drew. Not reproduced on a
+  fresh install. The likely cause is a frame whose edits were dropped part-way,
+  the class the fork's `deliver mounted events without posting their reply`
+  patch fixes (Android threw on a non-message and abandoned the rest of the
+  frame). That patch is not committed or in this build yet; once it is, repeat
+  a long session and check for `.g3-toast-host` before calling this closed.
+  With the swipe's stand-in toast (g3-ui `SwipeAction { confirm }`) the result
+  still shows for the three swipe actions that name one, but no other toast
+  would.
