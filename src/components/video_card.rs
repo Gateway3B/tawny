@@ -153,6 +153,9 @@ pub fn VideoCard(
     let end_action = app_state.swipe_action_label(false);
     let start_kind = app_state.swipe_action_kind(true);
     let end_kind = app_state.swipe_action_kind(false);
+    // Shown by the swipe the moment it commits, before Rust hears of it.
+    let start_confirm = AppState::swipe_confirmation(start_kind);
+    let end_confirm = AppState::swipe_confirmation(end_kind);
     let channel_avatar_url = video.channel_avatar_url.clone();
     let progress = video.progress_percent();
     // Read so the card redraws its time when the viewer's zone is known.
@@ -231,6 +234,8 @@ pub fn VideoCard(
                     SwipeAction {
                         color: Color::Accent,
                         aria_label: "{start_action}",
+                        confirm: start_confirm.map(|(message, _)| message.to_string()),
+                        confirm_color: start_confirm.map(|(_, color)| color),
                         onclick: move |_| app_state.run_swipe_action(&start_video, true),
                         {swipe_icon(start_kind, 26)}
                     }
@@ -238,6 +243,8 @@ pub fn VideoCard(
                 end_actions: rsx! {
                     SwipeAction {
                         aria_label: "{end_action}",
+                        confirm: end_confirm.map(|(message, _)| message.to_string()),
+                        confirm_color: end_confirm.map(|(_, color)| color),
                         onclick: move |_| app_state.run_swipe_action(&end_video, false),
                         {swipe_icon(end_kind, 26)}
                     }

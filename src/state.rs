@@ -31,6 +31,12 @@ use dioxus::prelude::*;
 use g3_cache::{Cached, update_all_cached, update_cached, use_cached};
 use g3_ui::{Color, ToastId, ToastOptions, Toaster};
 
+/// Toasts a swipe shows before Rust runs it, and that Rust then shows itself
+/// (see [`AppState::swipe_confirmation`]): one string for both.
+const PLAYING_NEXT: &str = "Playing next";
+const ADDED_TO_QUEUE: &str = "Added to queue";
+const MARKED_WATCHED: &str = "Marked watched";
+
 /// What saving a video to a playlist did. A swipe that lands on a video the
 /// playlist already holds has changed nothing, and saying so in the same
 /// green as a save reads as though it saved again.
@@ -1192,6 +1198,25 @@ impl AppState {
     // Swipes and sharing
     // -----------------------------------------------------------------------
 
+    /// What a swipe action's toast says and its color, when that is known
+    /// before it runs. The card hands it to g3-ui, which shows it the moment
+    /// the swipe commits; the toast `run_swipe_action` shows then replaces it
+    /// unseen, so the two must say the same thing.
+    pub fn swipe_confirmation(
+        kind: crate::models::SwipeActionKind,
+    ) -> Option<(&'static str, Color)> {
+        use crate::models::SwipeActionKind;
+
+        match kind {
+            SwipeActionKind::PlayNext => Some((PLAYING_NEXT, Color::Success)),
+            SwipeActionKind::AddToQueue => Some((ADDED_TO_QUEUE, Color::Success)),
+            SwipeActionKind::MarkWatched => Some((MARKED_WATCHED, Color::Neutral)),
+            // "Added to" or "Already in" depends on the playlist; the others
+            // open a sheet rather than confirm.
+            _ => None,
+        }
+    }
+
     /// Run whichever action a swipe direction is configured for.
     ///
     /// Centralised so the gesture, the desktop buttons, and the settings page
@@ -1228,7 +1253,7 @@ impl AppState {
             }
             SwipeActionKind::MarkWatched => {
                 self.mark_watched(video, true);
-                self.show_toast("Marked watched", Color::Neutral);
+                self.show_toast(MARKED_WATCHED, Color::Neutral);
             }
             SwipeActionKind::Share => self.open_share(video.clone()),
             SwipeActionKind::Download => self.open_download(video.clone()),
@@ -1630,9 +1655,9 @@ impl AppState {
             }
         });
         if play_next {
-            "Playing next".into()
+            PLAYING_NEXT.into()
         } else {
-            "Added to queue".into()
+            ADDED_TO_QUEUE.into()
         }
     }
 
