@@ -1,6 +1,6 @@
 [package]
 name = "tawny"
-version = "0.1.12"
+version = "0.1.13"
 authors = ["Matthew Weisfeld <matthewedwardweisfeld@gmail.com>"]
 edition = "2024"
 rust-version = "1.95"
