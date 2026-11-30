@@ -7,7 +7,10 @@
 //! hands the player a session for a kept video instead of asking the server.
 
 use crate::{
-    models::{PlaybackProtocol, PlaybackSession, PlaybackSource, Video},
+    api::get_sponsor_segments,
+    models::{
+        PlaybackProtocol, PlaybackSession, PlaybackSource, SponsorCategory, SponsorSegment, Video,
+    },
     playback_resolver::resolve_streaming_session,
     state::AppState,
 };
@@ -96,6 +99,11 @@ pub struct DownloadEntry {
     pub video: Option<Video>,
     /// The artwork as a data URL, when it could be fetched.
     pub thumbnail: Option<String>,
+    /// SponsorBlock segments in every category, kept with the video so the
+    /// player can skip them offline. Empty when SponsorBlock had none or could
+    /// not be reached at the time, and for downloads made before they were kept.
+    #[serde(default)]
+    pub sponsor_segments: Vec<SponsorSegment>,
     pub error: Option<String>,
 }
 
@@ -182,6 +190,7 @@ impl QueuedDownload {
             quality: self.quality.label().to_string(),
             video: Some(self.video.clone()),
             thumbnail: None,
+            sponsor_segments: Vec::new(),
             error: None,
         }
     }
@@ -369,8 +378,19 @@ pub async fn start_download(
     let session = resolve_streaming_session(video.id.clone(), prefer_sabr, false, from_device)
         .await
         .map_err(|failure| failure.summary)?;
+    // Every category, not just the ones turned on now: settings can change
+    // after the connection is gone. Not having them is no reason to fail.
+    let categories = SponsorCategory::ALL
+        .iter()
+        .map(|category| category.api_name())
+        .collect::<Vec<_>>()
+        .join(",");
+    let sponsor_segments = get_sponsor_segments(video.id.clone(), categories)
+        .await
+        .unwrap_or_default();
     let request = serde_json::json!({
         "videoId": video.id,
+        "sponsorSegments": sponsor_segments,
         "quality": quality.js_value(),
         "video": video,
         "session": session,
@@ -397,6 +417,16 @@ pub async fn start_download(
         Ok(Some(error)) => Err(error),
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// The SponsorBlock segments kept with a downloaded video, if it is kept.
+pub fn kept_sponsor_segments(app_state: AppState, video_id: &str) -> Option<Vec<SponsorSegment>> {
+    app_state
+        .downloads
+        .peek()
+        .iter()
+        .find(|entry| entry.video_id == video_id && entry.state == DownloadState::Done)
+        .map(|entry| entry.sponsor_segments.clone())
 }
 
 /// Takes a download off the queue, cancels one under way, or deletes a kept
@@ -647,6 +677,7 @@ mod tests {
             quality: "720p".into(),
             video: None,
             thumbnail: None,
+            sponsor_segments: Vec::new(),
             error: None,
         }
     }
@@ -762,5 +793,21 @@ mod tests {
             "stored_at":9007199254740991}]"#;
         let entries: Vec<DownloadEntry> = serde_json::from_str(json).expect("parses");
         assert_eq!(entries[0].state, DownloadState::Downloading);
+        // Kept before segments were: none, rather than a list that fails to parse.
+        assert!(entries[0].sponsor_segments.is_empty());
+    }
+
+    /// A kept video brings its SponsorBlock segments back from the page.
+    #[test]
+    fn reads_the_sponsor_segments_kept_with_a_download() {
+        let json = r#"[{"video_id":"abcdefghijk","state":"done","progress":1,
+            "bytes":1000,"quality":"720p","video":null,"thumbnail":null,"error":null,
+            "sponsor_segments":[{"uuid":"u1","category":"sponsor","start_seconds":12.5,
+            "end_seconds":40.0,"locked":true,"votes":3}],"stored_at":1}]"#;
+        let entries: Vec<DownloadEntry> = serde_json::from_str(json).expect("parses");
+        let segments = &entries[0].sponsor_segments;
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].category, SponsorCategory::Sponsor);
+        assert_eq!(segments[0].start_seconds, 12.5);
     }
 }

@@ -306,6 +306,9 @@
       quality: label,
       video,
       thumbnail: null,
+      // SponsorBlock segments, every category, so the player can skip them
+      // with no connection whatever the viewer later turns on.
+      sponsorSegments: Array.isArray(request.sponsorSegments) ? request.sponsorSegments : [],
       error: null,
       operation: null,
     };
@@ -334,6 +337,7 @@
             quality: label,
             video,
             thumbnail: job.thumbnail,
+            sponsorSegments: job.sponsorSegments,
             storedAt: Date.now(),
           },
           manifestMime,
@@ -381,6 +385,7 @@
         quality: meta.quality || "",
         video: meta.video || null,
         thumbnail: meta.thumbnail || null,
+        sponsor_segments: Array.isArray(meta.sponsorSegments) ? meta.sponsorSegments : [],
         error: content.isIncomplete ? "The download was interrupted" : null,
         stored_at: Number(meta.storedAt) || 0,
       });
@@ -394,6 +399,7 @@
         quality: job.quality || "",
         video: job.video || null,
         thumbnail: job.thumbnail,
+        sponsor_segments: job.sponsorSegments || [],
         error: job.error,
         stored_at: Number.MAX_SAFE_INTEGER,
       });

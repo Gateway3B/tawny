@@ -1804,18 +1804,27 @@ fn VideoDetailInner(id: String) -> Element {
             return;
         }
         let video_id = sponsor_video_id.clone();
-        let categories = app_state
-            .settings()
-            .sponsor_block
-            .requested_categories()
+        let requested = app_state.settings().sponsor_block.requested_categories();
+        let categories = requested
             .iter()
             .map(|category| category.api_name())
             .collect::<Vec<_>>()
             .join(",");
+        // A downloaded video brought its segments with it: shown at once, and
+        // all there is with no connection. The server answer below replaces
+        // them when it comes, since segments are voted on after a download.
+        let kept = crate::downloads::kept_sponsor_segments(app_state, &video_id).map(|kept| {
+            kept.into_iter()
+                .filter(|segment| requested.contains(&segment.category))
+                .collect::<Vec<_>>()
+        });
         spawn(async move {
             if categories.is_empty() {
                 sponsor_segments.set(Vec::new());
                 return;
+            }
+            if let Some(kept) = kept.filter(|kept| !kept.is_empty()) {
+                sponsor_segments.set(kept);
             }
             // A failure here is not worth a toast: SponsorBlock being
             // unreachable means the video plays exactly as it would have.

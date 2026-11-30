@@ -77,6 +77,13 @@ the transport, controls and media session work unchanged and nothing asks
 the server. A `fresh` resolve skips the kept copy, so a download that stops
 playing falls back to streaming instead of failing the same way twice.
 
+A download also keeps the video's SponsorBlock segments, in every category
+rather than the ones turned on at the time, in the record's `appMetadata`
+(`sponsor_segments` in `DownloadEntry`). The watch page shows them at once
+for a kept video, filtered by the viewer's settings, so segments are skipped
+offline; a server answer replaces them when there is one, since votes move
+after a download. Downloads made before this have none.
+
 The page owns the downloads because a native build's Rust handlers block
 the WebView and only the page can reach Shaka's storage. `src/downloads.rs`
 starts and removes them and mirrors `TawnyDownloads.list()` into
