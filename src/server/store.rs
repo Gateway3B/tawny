@@ -60,7 +60,7 @@ impl AppServerState {
         let video = &video;
         let published_sort = canonical_sort_key(&published_sort);
         self.db
-            .query(
+            .query(format!(
                 r#"UPSERT type::record('video', $record_key) SET
                     video_id = $video_id,
                     title = $title,
@@ -75,9 +75,14 @@ impl AppServerState {
                     is_short = $is_short,
                     progress_seconds = $progress_seconds,
                     watched = $watched,
-                    audio_only = $audio_only"#,
-            )
+                    audio_only = $audio_only,
+                    first_seen_sort = first_seen_sort ?? $first_seen;
+                {FEED_SORT_STATEMENT}"#
+            ))
             .bind(("record_key", video.id.clone()))
+            .bind(("first_seen", discovery_sort_key()))
+            .bind(("late_after", FEED_LATE_AFTER_SECONDS))
+            .bind(("late_window", FEED_LATE_WINDOW_SECONDS))
             .bind(("video_id", video.id.clone()))
             .bind(("title", video.title.clone()))
             .bind(("channel_id", video.channel_id.clone()))
@@ -148,7 +153,7 @@ impl AppServerState {
         let video = &video;
         let published_sort = canonical_sort_key(&published_sort);
         self.db
-            .query(
+            .query(format!(
                 r#"UPSERT type::record('video', $record_key) SET
                     video_id = $video_id,
                     title = $title,
@@ -160,9 +165,14 @@ impl AppServerState {
                     duration_seconds = $duration_seconds,
                     view_count = $view_count,
                     is_live = $is_live,
-                    is_short = $is_short"#,
-            )
+                    is_short = $is_short,
+                    first_seen_sort = first_seen_sort ?? $first_seen;
+                {FEED_SORT_STATEMENT}"#
+            ))
             .bind(("record_key", video.id.clone()))
+            .bind(("first_seen", discovery_sort_key()))
+            .bind(("late_after", FEED_LATE_AFTER_SECONDS))
+            .bind(("late_window", FEED_LATE_WINDOW_SECONDS))
             .bind(("video_id", video.id.clone()))
             .bind(("title", video.title.clone()))
             .bind(("channel_id", video.channel_id.clone()))
@@ -188,7 +198,7 @@ impl AppServerState {
         let video = &video;
         let published_sort = canonical_sort_key(&published_sort);
         self.db
-            .query(
+            .query(format!(
                 r#"UPSERT type::record('video', $record_key) SET
                     video_id = $video_id,
                     title = $title,
@@ -196,9 +206,14 @@ impl AppServerState {
                     channel_name = $channel_name,
                     thumbnail_url = $thumbnail_url,
                     published_at = $published_at,
-                    published_sort = $published_sort"#,
-            )
+                    published_sort = $published_sort,
+                    first_seen_sort = first_seen_sort ?? $first_seen;
+                {FEED_SORT_STATEMENT}"#
+            ))
             .bind(("record_key", video.id.clone()))
+            .bind(("first_seen", discovery_sort_key()))
+            .bind(("late_after", FEED_LATE_AFTER_SECONDS))
+            .bind(("late_window", FEED_LATE_WINDOW_SECONDS))
             .bind(("video_id", video.id.clone()))
             .bind(("title", video.title.clone()))
             .bind(("channel_id", video.channel_id.clone()))

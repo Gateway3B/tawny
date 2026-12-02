@@ -281,6 +281,36 @@ const PLAYBACK_SESSION_LIMIT: usize = 64;
 
 const FEED_RECONCILE_BATCH_SIZE: usize = 48;
 
+/// A video found this long after it was published was found late: WebSub
+/// dropped it, it fell out of a busy channel's 15-entry RSS before a poll, or
+/// only a day-precision date was known. Ordinary push and poll latency stays
+/// under it, so on-time uploads keep their exact publish order.
+const FEED_LATE_AFTER_SECONDS: i64 = 30 * 60;
+
+/// Found later than this, a video is back catalogue (a new follow, an
+/// import, a channel opened for the first time), not a missed upload, and
+/// keeps its place by publish date rather than flooding the top of the feed.
+const FEED_LATE_WINDOW_SECONDS: i64 = 2 * 24 * 60 * 60;
+
+/// Runs after every write of a video, with `$record_key`, `$late_after` and
+/// `$late_window` bound. The feed is ordered by `feed_sort`: the publish time,
+/// or for a video found late, the moment it was found. Ordered by publish time
+/// alone, a late find was filed below uploads the reader had already scrolled
+/// past, and never seen. Recomputed on every write because a later source can
+/// settle a vaguer publish date.
+const FEED_SORT_STATEMENT: &str = "UPDATE type::record('video', $record_key) SET feed_sort = IF (<int> first_seen_sort) - (<int> published_sort) > $late_after AND (<int> first_seen_sort) - (<int> published_sort) <= $late_window THEN first_seen_sort ELSE published_sort END";
+
+/// Now, as a sort key, to the minute: a refresh that finds several late
+/// videos files them together, and the feed orders them among themselves by
+/// publish date rather than by which channel happened to answer first.
+fn discovery_sort_key() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    format!("{:020}", seconds - seconds % 60)
+}
+
 /// New follows that make subscribing wait for their RSS, so the feed that
 /// reloads right after already has their latest uploads.
 const FIRST_FETCH_WAIT_MAX: usize = 4;
@@ -405,6 +435,12 @@ struct DbVideo {
         reason = "Selected so SurrealDB can order by it; never read."
     )]
     published_sort: String,
+    /// Optional: a row written before the column existed, until the backfill.
+    #[allow(
+        dead_code,
+        reason = "Selected so SurrealDB can order by it; never read."
+    )]
+    feed_sort: Option<String>,
     duration_seconds: i64,
     view_count: String,
     is_live: bool,

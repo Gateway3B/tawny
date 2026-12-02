@@ -17,3 +17,9 @@ DEFINE FIELD IF NOT EXISTS audio_only ON video TYPE bool DEFAULT false;
 
 DEFINE INDEX IF NOT EXISTS video_external_id_idx ON video FIELDS video_id UNIQUE;
 DEFINE INDEX IF NOT EXISTS video_channel_published_idx ON video FIELDS channel_id, published_sort;
+
+-- When this server first stored the video (a sort key, to the minute), and
+-- where the subscription feed puts it: its publish time, or the moment it
+-- was found when that came well after. See `FEED_SORT_STATEMENT`.
+DEFINE FIELD IF NOT EXISTS first_seen_sort ON video TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS feed_sort ON video TYPE option<string>;

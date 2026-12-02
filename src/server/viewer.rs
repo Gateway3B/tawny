@@ -16,7 +16,7 @@ use crate::models::{
 };
 
 /// Every column a `DbVideo` reads.
-pub(super) const VIDEO_COLUMNS: &str = "video_id, title, channel_id, channel_name, thumbnail_url, published_at, published_sort, duration_seconds, view_count, is_live, is_short, progress_seconds, watched, audio_only";
+pub(super) const VIDEO_COLUMNS: &str = "video_id, title, channel_id, channel_name, thumbnail_url, published_at, published_sort, duration_seconds, view_count, is_live, is_short, progress_seconds, watched, audio_only, feed_sort";
 
 /// Every column a `DbChannel` reads.
 pub(super) const CHANNEL_COLUMNS: &str = "channel_id, name, handle, avatar_url, subscriber_count, subscribed, subscription_content, description, banner_url";
@@ -211,7 +211,7 @@ impl AppServerState {
         }
 
         let rows: Vec<DbVideo> = bind!(self.db.query(format!(
-            "SELECT {VIDEO_COLUMNS} FROM video WHERE {filtered} ORDER BY published_sort DESC LIMIT $limit START $start"
+            "SELECT {VIDEO_COLUMNS} FROM video WHERE {filtered} ORDER BY feed_sort DESC, published_sort DESC LIMIT $limit START $start"
         )))
         .bind(("limit", (FEED_PAGE_SIZE + 1) as i64))
         .bind(("start", (page * FEED_PAGE_SIZE) as i64))
@@ -1408,6 +1408,65 @@ mod tests {
         assert_eq!(ids(&page.videos), ["long"]);
         assert_eq!(page.without_duration, 1);
         assert_eq!(page.unknown_durations, ["unknown"]);
+    }
+
+    #[tokio::test]
+    async fn a_video_found_late_goes_to_the_top_of_the_feed() {
+        use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+        let (state, owner) = state_and_owner().await;
+        follow(&state, &owner, "UCa", SubscriptionContent::ALL).await;
+        let minutes_ago = |minutes: i64| {
+            (OffsetDateTime::now_utc() - time::Duration::minutes(minutes))
+                .format(&Rfc3339)
+                .unwrap()
+        };
+        let published = |id: &str, minutes: i64| Video {
+            published_at: minutes_ago(minutes),
+            ..video(id, "UCa", 1, 600, false)
+        };
+        // Found within minutes of going up: the reader has scrolled past these.
+        let on_time = [
+            published("twenty-minutes-ago", 20),
+            published("ten-minutes-ago", 10),
+        ];
+        state
+            .upsert_feed_video(&on_time[0], on_time[0].published_at.clone())
+            .await
+            .unwrap();
+        state
+            .upsert_feed_video(&on_time[1], on_time[1].published_at.clone())
+            .await
+            .unwrap();
+        // Then, now: an upload WebSub dropped, five hours old, and a week-old
+        // video that only reached the catalog because its channel was opened.
+        for late in [
+            published("missed", 5 * 60),
+            published("back-catalogue", 7 * 24 * 60),
+        ] {
+            state
+                .upsert_feed_hint(&late, late.published_at.clone())
+                .await
+                .unwrap();
+        }
+        let page = state.feed_page(&owner, &query(), 0).await.unwrap();
+        assert_eq!(
+            ids(&page.videos),
+            [
+                "missed",
+                "ten-minutes-ago",
+                "twenty-minutes-ago",
+                "back-catalogue"
+            ]
+        );
+
+        // Storing a video again (a poll, an enrichment) does not make it new.
+        state
+            .upsert_feed_video(&on_time[0], on_time[0].published_at.clone())
+            .await
+            .unwrap();
+        let page = state.feed_page(&owner, &query(), 0).await.unwrap();
+        assert_eq!(ids(&page.videos)[2], "twenty-minutes-ago");
     }
 
     #[tokio::test]

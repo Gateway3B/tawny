@@ -6,6 +6,8 @@
 -- fields existed keep NONE and would fail to deserialize into a plain value.
 UPDATE channel SET subscription_content = "all" WHERE subscription_content = NONE;
 UPDATE video SET audio_only = false WHERE audio_only = NONE;
+-- Videos stored before discovery was recorded keep their publish order.
+UPDATE video SET first_seen_sort = published_sort, feed_sort = published_sort WHERE feed_sort = NONE;
 
 -- Replace old global identifiers with the owner-scoped indexes the current
 -- multi-user model requires. These are no-ops on a fresh database.
