@@ -36,7 +36,39 @@
         scroller.scrollTop
       : 0;
 
+  // A card's identity across re-renders: a refetch draws a moved card as a
+  // new element, in this grid or the next page's.
+  const identity = (node) => node.dataset.scrollAnchor ?? node;
+  // Cards taken out lately, so putting one back (undo) still animates.
+  const removedAt = new Map();
+  const RESTORE_WINDOW = 15000;
+
+  // Only removals (and their undo) are animated. A video the feed had not
+  // shown before arriving ahead of ones it had - new uploads on top - pushes
+  // every card after it a place along, across every page's grid, and there
+  // scroll memory holds the view still instead. Sliding all of them a column
+  // across while the page underneath was corrected made the feed jump. New
+  // cards after every known one (the next page) move nothing.
+  function newArrivals(grids) {
+    const now = Date.now();
+    for (const [key, time] of removedAt) if (now - time > RESTORE_WINDOW) removedAt.delete(key);
+    const known = new Set();
+    for (const [, state] of grids) for (const node of state.cards.keys()) known.add(identity(node));
+    const present = [...document.querySelectorAll(".video-grid > .video-card-frame")];
+    const presentKeys = new Set(present.map(identity));
+    for (const key of known) if (!presentKeys.has(key)) removedAt.set(key, now);
+    let fresh = false;
+    for (const node of present) {
+      const key = identity(node);
+      if (!known.has(key) && !removedAt.has(key)) fresh = true;
+      else if (known.has(key) && fresh) return true;
+    }
+    return false;
+  }
+
   function measure(scrollBefore = new Map()) {
+    // Before forgetting grids that left: a refetch can redraw a whole page.
+    const arrived = newArrivals(grids);
     for (const [grid] of grids) {
       if (!grid.isConnected) grids.delete(grid);
     }
@@ -60,6 +92,7 @@
       // A resize gets a fresh baseline.
       if (
         changed &&
+        !arrived &&
         previous.width === grid.clientWidth &&
         !reducedMotion.matches &&
         !document.documentElement.dataset.routeTransition

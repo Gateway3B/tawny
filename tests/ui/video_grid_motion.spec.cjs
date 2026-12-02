@@ -30,7 +30,8 @@ test("video cards close a removed gap and make room when restored", async ({ pag
   const moving = await page.evaluate(async () => {
     window.removedCard = document.querySelector(".video-card-frame");
     window.removedCard.remove();
-    await new Promise(queueMicrotask);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
     const next = document.querySelector(".video-card-frame");
     return next.getAnimations()[0]?.effect.getKeyframes()[0].transform;
   });
@@ -48,11 +49,67 @@ test("video cards close a removed gap and make room when restored", async ({ pag
   const restoring = await page.evaluate(async () => {
     const next = document.querySelector(".video-card-frame");
     document.querySelector(".video-grid").prepend(window.removedCard);
-    await new Promise(queueMicrotask);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
     return next.getAnimations().length;
   });
   expect(restoring).toBe(1);
   await expect(page.locator(".video-card-frame")).toHaveCount(6);
+});
+
+test("new uploads arriving on top do not slide the cards below", async ({ page }) => {
+  await openGrid(page);
+  const animations = await page.evaluate(async () => {
+    const grid = document.querySelector(".video-grid");
+    const upload = document.createElement("article");
+    upload.className = "video-card-frame";
+    upload.dataset.scrollAnchor = "fresh-upload";
+    grid.prepend(upload);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return document.getAnimations().length;
+  });
+  expect(animations).toBe(0);
+});
+
+test("a new upload pushing a card onto the next page leaves that page still", async ({ page }) => {
+  await page.setContent(`
+    <style>
+      .video-grid { display: grid; grid-template-columns: repeat(2, 200px); gap: 8px; }
+      .video-card-frame { height: 100px; }
+    </style>
+    ${[0, 1]
+      .map(
+        (p) =>
+          `<div class="video-grid">${[0, 1, 2, 3]
+            .map(
+              (i) =>
+                `<article class="video-card-frame" data-scroll-anchor="v${p * 4 + i}"></article>`,
+            )
+            .join("")}</div>`,
+      )
+      .join("")}
+  `);
+  await page.addScriptTag({ path: path.resolve("assets/tawny_video_grid.js") });
+  const animations = await page.evaluate(async () => {
+    const [first, second] = document.querySelectorAll(".video-grid");
+    const card = (id) => {
+      const node = document.createElement("article");
+      node.className = "video-card-frame";
+      node.dataset.scrollAnchor = id;
+      return node;
+    };
+    // As a refetch draws it: page one gains the upload and loses its last
+    // card, which page two draws as a new element at its start.
+    first.prepend(card("fresh-upload"));
+    first.lastElementChild.remove();
+    second.prepend(card("v3"));
+    second.lastElementChild.remove();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return document.getAnimations().length;
+  });
+  expect(animations).toBe(0);
 });
 
 test("video grid honors reduced motion", async ({ page }) => {
@@ -60,7 +117,8 @@ test("video grid honors reduced motion", async ({ page }) => {
   await openGrid(page);
   const animations = await page.evaluate(async () => {
     document.querySelector(".video-card-frame").remove();
-    await new Promise(queueMicrotask);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
     return document.getAnimations().length;
   });
   expect(animations).toBe(0);
