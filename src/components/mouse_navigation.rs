@@ -4,7 +4,13 @@ use g3_route_transitions::{RouteTransitions, try_animated_back};
 /// Mouse navigation must traverse the router's history, not the WebView's
 /// document history. Keep the receiver in the shell so changing pages cannot
 /// cancel a traversal or lose the next press.
-pub(super) fn use_mouse_navigation<Route: Routable + RouteTransitions>() {
+pub(super) fn use_mouse_navigation<Route: Routable + RouteTransitions + PartialEq>() {
+    // Dioxus Native runs no script: its window hands the side buttons and the
+    // Back and Forward keys to the router through the shared hook.
+    if cfg!(feature = "native") {
+        g3_route_transitions::use_mouse_history_buttons::<Route>();
+        return;
+    }
     let navigator = use_navigator();
     use_effect(move || {
         spawn(async move {
