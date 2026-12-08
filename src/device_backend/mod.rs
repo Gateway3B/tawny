@@ -19,16 +19,27 @@
 #[cfg(feature = "server")]
 mod serve;
 
-#[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
+#[cfg(all(
+    not(feature = "server"),
+    any(feature = "desktop", feature = "mobile", feature = "native")
+))]
 mod host;
 
-#[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
+#[cfg(all(
+    not(feature = "server"),
+    any(feature = "desktop", feature = "mobile", feature = "native")
+))]
 pub use host::{data_dir, start};
 
 /// Bumped whenever `tawny_backend_start`'s signature or meaning changes, so an
 /// app never calls into a library built for another version of it.
 #[cfg_attr(
-    not(any(feature = "server", feature = "desktop", feature = "mobile")),
+    not(any(
+        feature = "server",
+        feature = "desktop",
+        feature = "mobile",
+        feature = "native"
+    )),
     allow(dead_code, reason = "Only native apps and the backend library use it.")
 )]
 const ABI_VERSION: u32 = 1;

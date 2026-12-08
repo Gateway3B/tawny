@@ -10,6 +10,19 @@ repository = "https://github.com/Gateway3B/tawny"
 
 [dependencies]
 dioxus = { version = "=0.8.0-alpha.4", features = ["router", "fullstack"] }
+# The `native` feature: Dioxus Native, the Blitz renderer from the g3 fork,
+# instead of a web view. Work in progress on the native-blitz branch.
+dioxus-native = { git = "https://github.com/Gateway3B/blitz", branch = "g3", optional = true, default-features = false, features = [
+    "accessibility",
+    "html",
+    "image-formats",
+    "net",
+    "runtime",
+    "svg-native",
+    "system-fonts",
+    "text-transform-icu",
+    "vello-gpu",
+] }
 dioxus-fullstack = "=0.8.0-alpha.4"
 dioxus-icons = "=0.2.0-alpha.4"
 g3-route-transitions = { version = "0.6", features = ["native-back"] }
@@ -84,6 +97,9 @@ dirs = { version = "6", optional = true }
 # Kotlin module through JNI, as g3-native-plugins does.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21.1"
+# Dioxus Native's Android entry point: one of android-activity's activity kinds
+# must be chosen.
+android-activity = { version = "0.6.0", features = ["native-activity"], optional = true }
 ndk-context = "0.1.1"
 # The local relay's TLS roots; see `local_relay::client`.
 webpki-root-certs = "1"
@@ -108,6 +124,22 @@ mobile = [
     # Tawny is sideloaded on Android, so it installs its own APK updates.
     "g3-native-plugins/updater-install",
     # The local relay that hands streams resolved on the phone to the player.
+    "reqwest",
+]
+# Dioxus Native (Blitz) instead of a web view, on Windows and Android: build
+# with `--no-default-features --features native` (and `dx --renderer native`).
+# What the mobile build does natively it does here too, without the web view.
+native = [
+    "dep:dioxus-native",
+    "dep:android-activity",
+    "g3-ui/native",
+    "g3-route-transitions/native",
+    "tokio",
+    "dep:dirs",
+    "dep:libloading",
+    "g3-auth/mobile",
+    "g3-cache/mobile",
+    "g3-native-plugins/updater-install",
     "reqwest",
 ]
 server = [
@@ -231,11 +263,12 @@ dioxus-cookie = { git = "https://github.com/Gateway3B/dioxus-cookie", branch = "
 # Replaces dioxus-sdk-time; part of the Dioxus repo since 0.8.0-alpha.4.
 dioxus-timers = { git = "https://github.com/Gateway3B/dioxus", branch = "main" }
 # g3 crates are not published until Dioxus 0.8.0:
-g3-auth = { git = "https://github.com/g3techhq/g3-auth", branch = "main" }
+g3-auth = { git = "https://github.com/g3techhq/g3-auth", branch = "native-blitz" }
 g3-cache = { git = "https://github.com/g3techhq/g3-cache", branch = "main" }
 g3-native-plugins = { git = "https://github.com/g3techhq/g3-native-plugins", branch = "main" }
-g3-route-transitions = { git = "https://github.com/g3techhq/g3-route-transitions", branch = "main" }
-g3-ui = { git = "https://github.com/g3techhq/g3-ui", branch = "main" }
+# The native-blitz branches carry the `native` features.
+g3-route-transitions = { git = "https://github.com/g3techhq/g3-route-transitions", branch = "native-blitz" }
+g3-ui = { git = "https://github.com/g3techhq/g3-ui", branch = "native-blitz" }
 
 [dev-dependencies]
 dioxus-ssr = "=0.8.0-alpha.4"

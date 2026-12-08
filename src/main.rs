@@ -57,7 +57,7 @@ mod telemetry;
 #[cfg(target_os = "android")]
 mod video_export;
 
-#[cfg(any(feature = "desktop", feature = "mobile"))]
+#[cfg(any(feature = "desktop", feature = "mobile", feature = "native"))]
 mod updater;
 
 mod youtube_links;
@@ -94,8 +94,16 @@ fn main() {
     server_url::install();
 
     // Before launch too, so Settings finds the updater ready.
-    #[cfg(any(feature = "desktop", feature = "mobile"))]
+    #[cfg(any(feature = "desktop", feature = "mobile", feature = "native"))]
     updater::configure();
+
+    // Dioxus Native: the Blitz renderer instead of a web view.
+    #[cfg(feature = "native")]
+    dioxus_native::launch_cfg(
+        App,
+        vec![],
+        vec![Box::new(dioxus_native::Config::new().with_native_svg(true))],
+    );
 
     #[cfg(any(feature = "desktop", feature = "mobile"))]
     let config = NativeConfig::new().with_custom_head(app::native_head());
@@ -114,6 +122,14 @@ fn main() {
     #[cfg(any(feature = "desktop", feature = "mobile"))]
     dioxus::LaunchBuilder::new().with_cfg(config).launch(App);
 
-    #[cfg(not(any(feature = "desktop", feature = "mobile")))]
+    #[cfg(not(any(feature = "desktop", feature = "mobile", feature = "native")))]
     dioxus::launch(App);
+}
+
+/// Dioxus Native on Android starts a native activity here rather than at `main`.
+#[cfg(all(feature = "native", target_os = "android"))]
+#[unsafe(no_mangle)]
+pub fn android_main(android_app: dioxus_native::AndroidApp) {
+    dioxus_native::set_android_app(android_app);
+    main();
 }

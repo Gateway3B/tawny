@@ -415,7 +415,11 @@ fn attach_player_session(
     let video_id = video_id.to_string();
     let player_key = player_key.to_string();
     let preferred_audio_language = preferred_audio_language.to_string();
-    let native_refresh = cfg!(any(feature = "mobile", feature = "desktop"));
+    let native_refresh = cfg!(any(
+        feature = "mobile",
+        feature = "desktop",
+        feature = "native"
+    ));
     spawn(async move {
         let script = format!(
             r#"

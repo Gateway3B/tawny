@@ -85,7 +85,10 @@ pub fn discard() {
 
 /// A file beside the device library. Only native apps move libraries: the
 /// web has no device backend to move to or from.
-#[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
+#[cfg(all(
+    not(feature = "server"),
+    any(feature = "desktop", feature = "mobile", feature = "native")
+))]
 mod store {
     use super::PendingMove;
 
@@ -113,7 +116,10 @@ mod store {
     }
 }
 
-#[cfg(not(all(not(feature = "server"), any(feature = "desktop", feature = "mobile"))))]
+#[cfg(not(all(
+    not(feature = "server"),
+    any(feature = "desktop", feature = "mobile", feature = "native")
+)))]
 mod store {
     use super::PendingMove;
 

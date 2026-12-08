@@ -4,19 +4,19 @@
 //! empty card, so a server render and the page it hydrates still match, and
 //! a native build with no release (iOS, macOS, Linux) renders nothing either.
 
-#[cfg(not(any(feature = "desktop", feature = "mobile")))]
+#[cfg(not(any(feature = "desktop", feature = "mobile", feature = "native")))]
 use dioxus::prelude::*;
 
-#[cfg(not(any(feature = "desktop", feature = "mobile")))]
+#[cfg(not(any(feature = "desktop", feature = "mobile", feature = "native")))]
 #[component]
 pub fn AppUpdatesCard() -> Element {
     rsx! {}
 }
 
-#[cfg(any(feature = "desktop", feature = "mobile"))]
+#[cfg(any(feature = "desktop", feature = "mobile", feature = "native"))]
 pub use native::AppUpdatesCard;
 
-#[cfg(any(feature = "desktop", feature = "mobile"))]
+#[cfg(any(feature = "desktop", feature = "mobile", feature = "native"))]
 mod native {
     use crate::{state::AppState, updater};
     use dioxus::prelude::*;

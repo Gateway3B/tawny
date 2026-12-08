@@ -18,6 +18,7 @@ use g3_ui::{AppWrapper, ComponentMode, Theme};
 // g3-ui.css - linking it only at runtime left the app rendering unstyled while
 // the WASM booted. Desktop and mobile bundles do not collect statically-headed
 // assets, so the runtime link below is what reaches those builds.
+#[cfg(not(feature = "native"))]
 const TAILWIND_CSS: Asset = asset!(
     "/assets/tailwind.css",
     AssetOptions::css().with_static_head(true)
@@ -182,7 +183,7 @@ pub fn App() -> Element {
         // its own previous rewrite in another `--darkreader-bgimg--` layer, and
         // a long-lived tab grew past 2 GB of those strings.
         document::Meta { name: "darkreader-lock" }
-        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+        Stylesheets {}
         document::Script { src: SHAKA_PLAYER_JS }
         document::Script { src: TAWNY_TRANSPORT_JS }
         document::Script { src: TAWNY_PLAYER_CONTROLS_JS }
@@ -464,4 +465,20 @@ mod appearance_tests {
             Appearance::Dark
         );
     }
+}
+
+/// The app's stylesheet. Dioxus Native loads no asset stylesheets, so it gets
+/// the text instead.
+#[component]
+fn Stylesheets() -> Element {
+    #[cfg(feature = "native")]
+    let stylesheet = rsx! {
+        document::Style { {include_str!("../assets/tailwind.css")} }
+    };
+    #[cfg(not(feature = "native"))]
+    let stylesheet = rsx! {
+        document::Link { rel: "stylesheet", href: TAILWIND_CSS }
+    };
+
+    stylesheet
 }

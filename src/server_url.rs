@@ -37,7 +37,11 @@ const DEVELOPMENT_DEFAULT: &str = "http://localhost:8080";
 
 const FALLBACK_DEFAULT: &str = fallback_default(
     cfg!(debug_assertions),
-    cfg!(any(feature = "desktop", feature = "mobile")),
+    cfg!(any(
+        feature = "desktop",
+        feature = "mobile",
+        feature = "native"
+    )),
 );
 
 const fn fallback_default(debug: bool, native: bool) -> &'static str {
@@ -60,7 +64,7 @@ const BACKEND_MODE_KEY: &str = "tawny.backend-mode";
 /// server, and YouTube does not answer a page's requests.
 pub const DEVICE_BACKEND_AVAILABLE: bool = cfg!(all(
     not(feature = "server"),
-    any(feature = "desktop", feature = "mobile")
+    any(feature = "desktop", feature = "mobile", feature = "native")
 ));
 
 /// Trim a URL into the form the server functions want: an origin with no
@@ -110,10 +114,16 @@ pub fn uses_device_backend() -> bool {
 
 /// The device backend's address, starting it on first use.
 pub fn device_backend_url() -> Result<String, String> {
-    #[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
+    #[cfg(all(
+        not(feature = "server"),
+        any(feature = "desktop", feature = "mobile", feature = "native")
+    ))]
     return crate::device_backend::start();
 
-    #[cfg(not(all(not(feature = "server"), any(feature = "desktop", feature = "mobile"))))]
+    #[cfg(not(all(
+        not(feature = "server"),
+        any(feature = "desktop", feature = "mobile", feature = "native")
+    )))]
     Err("This version of Tawny cannot keep a library on the device.".into())
 }
 
@@ -240,7 +250,7 @@ fn store(key: &str, value: &str) {
     not(feature = "server"),
     not(target_arch = "wasm32"),
     not(target_os = "android"),
-    any(feature = "desktop", feature = "mobile")
+    any(feature = "desktop", feature = "mobile", feature = "native")
 ))]
 fn config_path() -> Option<std::path::PathBuf> {
     let directory = dirs::config_dir()?.join("tawny");
@@ -252,7 +262,7 @@ fn config_path() -> Option<std::path::PathBuf> {
     not(feature = "server"),
     not(target_arch = "wasm32"),
     not(target_os = "android"),
-    any(feature = "desktop", feature = "mobile")
+    any(feature = "desktop", feature = "mobile", feature = "native")
 ))]
 fn read_config() -> serde_json::Map<String, serde_json::Value> {
     config_path()
@@ -265,7 +275,7 @@ fn read_config() -> serde_json::Map<String, serde_json::Value> {
     not(feature = "server"),
     not(target_arch = "wasm32"),
     not(target_os = "android"),
-    any(feature = "desktop", feature = "mobile")
+    any(feature = "desktop", feature = "mobile", feature = "native")
 ))]
 fn stored(key: &str) -> Option<String> {
     read_config()
@@ -278,7 +288,7 @@ fn stored(key: &str) -> Option<String> {
     not(feature = "server"),
     not(target_arch = "wasm32"),
     not(target_os = "android"),
-    any(feature = "desktop", feature = "mobile")
+    any(feature = "desktop", feature = "mobile", feature = "native")
 ))]
 fn write_config(config: &serde_json::Map<String, serde_json::Value>) {
     let Some(path) = config_path() else {
@@ -293,7 +303,7 @@ fn write_config(config: &serde_json::Map<String, serde_json::Value>) {
     not(feature = "server"),
     not(target_arch = "wasm32"),
     not(target_os = "android"),
-    any(feature = "desktop", feature = "mobile")
+    any(feature = "desktop", feature = "mobile", feature = "native")
 ))]
 fn store(key: &str, value: &str) {
     let mut config = read_config();
@@ -314,7 +324,8 @@ fn store(key: &str, value: &str) {
     all(
         not(target_arch = "wasm32"),
         not(feature = "desktop"),
-        not(feature = "mobile")
+        not(feature = "mobile"),
+        not(feature = "native")
     )
 ))]
 fn stored(_key: &str) -> Option<String> {
@@ -326,7 +337,8 @@ fn stored(_key: &str) -> Option<String> {
     all(
         not(target_arch = "wasm32"),
         not(feature = "desktop"),
-        not(feature = "mobile")
+        not(feature = "mobile"),
+        not(feature = "native")
     )
 ))]
 fn store(_key: &str, _value: &str) {}

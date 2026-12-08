@@ -23,8 +23,14 @@ pub const RELEASES: &str =
 /// The builds a release carries: the Android APK and the Windows installer.
 /// Elsewhere there is nothing to update to, so Settings shows no updates.
 pub const SUPPORTED: bool = cfg!(any(
-    all(feature = "mobile", target_os = "android"),
-    all(feature = "desktop", target_os = "windows"),
+    all(
+        any(feature = "mobile", feature = "native"),
+        target_os = "android"
+    ),
+    all(
+        any(feature = "desktop", feature = "native"),
+        target_os = "windows"
+    ),
 ));
 
 /// Before launch, so Settings finds the updater ready.
