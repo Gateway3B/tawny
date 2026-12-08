@@ -23,12 +23,40 @@ use g3_ui::{
 /// synthetic anchor click is the only way to produce a real download. The
 /// object URL is revoked on the next tick, once the click has been dispatched.
 fn download_text_file(file_name: &str, mime_type: &str, contents: String) {
-    let file_name = serde_json::to_string(file_name).unwrap_or_else(|_| "\"export.txt\"".into());
-    let mime_type = serde_json::to_string(mime_type).unwrap_or_else(|_| "\"text/plain\"".into());
-    let contents = serde_json::to_string(&contents).unwrap_or_else(|_| "\"\"".into());
-    spawn(async move {
-        let script = format!(
-            r#"
+    // Dioxus Native has no page to download through: Android hands the text
+    // to the share sheet, a desktop saves it in the Downloads folder.
+    #[cfg(feature = "native")]
+    {
+        let _ = mime_type;
+        #[cfg(target_os = "android")]
+        if let Some(mut plugins) = try_consume_context::<g3_native_plugins::NativePlugins>()
+            && let Err(error) = plugins.clipboard.write().share(contents)
+        {
+            eprintln!("tawny: could not share {file_name}: {error}");
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let saved = dirs::download_dir()
+                .ok_or_else(|| "no Downloads folder".to_string())
+                .and_then(|folder| {
+                    std::fs::write(folder.join(file_name), contents)
+                        .map_err(|error| error.to_string())
+                });
+            if let Err(error) = saved {
+                eprintln!("tawny: could not save {file_name}: {error}");
+            }
+        }
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let file_name =
+            serde_json::to_string(file_name).unwrap_or_else(|_| "\"export.txt\"".into());
+        let mime_type =
+            serde_json::to_string(mime_type).unwrap_or_else(|_| "\"text/plain\"".into());
+        let contents = serde_json::to_string(&contents).unwrap_or_else(|_| "\"\"".into());
+        spawn(async move {
+            let script = format!(
+                r#"
             const blob = new Blob([{contents}], {{ type: {mime_type} }});
             const url = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
@@ -40,10 +68,11 @@ fn download_text_file(file_name: &str, mime_type: &str, contents: String) {
             setTimeout(() => URL.revokeObjectURL(url), 0);
             dioxus.send(true);
             "#
-        );
-        let mut eval = document::eval(&script);
-        let _ = eval.recv::<bool>().await;
-    });
+            );
+            let mut eval = document::eval(&script);
+            let _ = eval.recv::<bool>().await;
+        });
+    }
 }
 
 /// The languages offered for audio dubs and for captions.

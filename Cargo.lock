@@ -94,7 +94,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.2"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "accesskit",
  "accesskit_android",
@@ -992,7 +992,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -1038,7 +1038,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -1049,7 +1049,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -1063,7 +1063,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -1085,7 +1085,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -1109,7 +1109,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.1",
@@ -2313,7 +2313,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 
 [[package]]
 name = "defmt"
@@ -3011,7 +3011,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native"
 version = "0.7.0"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "android-activity",
  "anyrender",
@@ -3047,7 +3047,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.7.0"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3990,7 +3990,7 @@ dependencies = [
 [[package]]
 name = "fontique"
 version = "0.14.0"
-source = "git+https://github.com/Gateway3B/parley?rev=3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e#3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e"
+source = "git+https://github.com/Gateway3B/parley?rev=e9866af75a5cb1a40636a8ad80f8558d69247892#e9866af75a5cb1a40636a8ad80f8558d69247892"
 dependencies = [
  "hashbrown 0.17.1",
  "linebender_resource_handle",
@@ -4293,7 +4293,7 @@ dependencies = [
 [[package]]
 name = "g3-route-transitions"
 version = "0.6.0"
-source = "git+https://github.com/g3techhq/g3-route-transitions?branch=native-blitz#591a25193ba9a72806b79d1ebe1d3abbe02209e3"
+source = "git+https://github.com/g3techhq/g3-route-transitions?branch=native-blitz#e603671ac8fab935f25dab413f72a7f5c6bd8745"
 dependencies = [
  "blitz-dom",
  "dioxus",
@@ -4308,7 +4308,7 @@ dependencies = [
 [[package]]
 name = "g3-route-transitions-macros"
 version = "0.5.1"
-source = "git+https://github.com/g3techhq/g3-route-transitions?branch=native-blitz#591a25193ba9a72806b79d1ebe1d3abbe02209e3"
+source = "git+https://github.com/g3techhq/g3-route-transitions?branch=native-blitz#e603671ac8fab935f25dab413f72a7f5c6bd8745"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7904,7 +7904,7 @@ dependencies = [
 [[package]]
 name = "parley"
 version = "0.14.0"
-source = "git+https://github.com/Gateway3B/parley?rev=3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e#3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e"
+source = "git+https://github.com/Gateway3B/parley?rev=e9866af75a5cb1a40636a8ad80f8558d69247892#e9866af75a5cb1a40636a8ad80f8558d69247892"
 dependencies = [
  "fontique",
  "hashbrown 0.17.1",
@@ -7917,7 +7917,7 @@ dependencies = [
 [[package]]
 name = "parley_data"
 version = "0.14.0"
-source = "git+https://github.com/Gateway3B/parley?rev=3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e#3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e"
+source = "git+https://github.com/Gateway3B/parley?rev=e9866af75a5cb1a40636a8ad80f8558d69247892#e9866af75a5cb1a40636a8ad80f8558d69247892"
 dependencies = [
  "icu_collections",
  "icu_properties",
@@ -7926,12 +7926,12 @@ dependencies = [
 [[package]]
 name = "parley_emoji"
 version = "0.14.0"
-source = "git+https://github.com/Gateway3B/parley?rev=3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e#3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e"
+source = "git+https://github.com/Gateway3B/parley?rev=e9866af75a5cb1a40636a8ad80f8558d69247892#e9866af75a5cb1a40636a8ad80f8558d69247892"
 
 [[package]]
 name = "parley_engine"
 version = "0.14.0"
-source = "git+https://github.com/Gateway3B/parley?rev=3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e#3dc71c5baf4f6f94bf9ef5d7f527ae044bbba21e"
+source = "git+https://github.com/Gateway3B/parley?rev=e9866af75a5cb1a40636a8ad80f8558d69247892#e9866af75a5cb1a40636a8ad80f8558d69247892"
 dependencies = [
  "harfrust 0.16.2",
  "icu_locale_core",
@@ -7948,7 +7948,7 @@ dependencies = [
 [[package]]
 name = "parley_web"
 version = "0.1.0"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "icu_casemap",
  "icu_locale_core",
@@ -10591,7 +10591,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#5e171af4e635fceed6840fcf2dc935aa00cc2844"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
 dependencies = [
  "bitflags 2.13.1",
  "stylo",
@@ -11700,6 +11700,7 @@ dependencies = [
  "axum_session",
  "axum_session_auth",
  "base64 0.22.1",
+ "blitz-dom",
  "candle-core",
  "candle-nn",
  "candle-transformers",

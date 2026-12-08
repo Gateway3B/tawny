@@ -35,6 +35,9 @@ mod local_streams;
 
 mod models;
 
+#[cfg(feature = "native")]
+mod native_page;
+
 mod playback_resolver;
 
 #[cfg(feature = "server")]

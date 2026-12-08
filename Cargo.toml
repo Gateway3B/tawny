@@ -23,6 +23,8 @@ dioxus-native = { git = "https://github.com/Gateway3B/blitz", branch = "g3", opt
     "text-transform-icu",
     "vello-gpu",
 ] }
+# The native page work in `native_page.rs` reaches into Dioxus Native's document.
+blitz-dom = { git = "https://github.com/Gateway3B/blitz", branch = "g3", optional = true, default-features = false }
 dioxus-fullstack = "=0.8.0-alpha.4"
 dioxus-icons = "=0.2.0-alpha.4"
 g3-route-transitions = { version = "0.6", features = ["native-back"] }
@@ -131,6 +133,10 @@ mobile = [
 # What the mobile build does natively it does here too, without the web view.
 native = [
     "dep:dioxus-native",
+    "dep:blitz-dom",
+    # The viewer's time zone, which the web view reads from a script.
+    "chrono",
+    "chrono/clock",
     "dep:android-activity",
     "g3-ui/native",
     "g3-route-transitions/native",

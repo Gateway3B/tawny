@@ -99,10 +99,15 @@ pub fn Feed() -> Element {
         }
         answered.set(taps);
         spawn(async move {
-            let mut eval = document::eval(
-                "window[Symbol.for('tawny.scroll-memory')]?.release?.(); document.querySelector('.g3-content-scroll')?.scrollTo({ top: 0, behavior: 'smooth' }); dioxus.send(true);",
-            );
-            let _ = eval.recv::<bool>().await;
+            #[cfg(feature = "native")]
+            crate::native_page::scroll_content_to_top(true).await;
+            #[cfg(not(feature = "native"))]
+            {
+                let mut eval = document::eval(
+                    "window[Symbol.for('tawny.scroll-memory')]?.release?.(); document.querySelector('.g3-content-scroll')?.scrollTo({ top: 0, behavior: 'smooth' }); dioxus.send(true);",
+                );
+                let _ = eval.recv::<bool>().await;
+            }
         });
         let wide = shell_size.is_some_and(|size| size.peek().is_wide());
         if wide && !*app_state.syncing.peek() {

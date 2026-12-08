@@ -1766,6 +1766,9 @@ pub fn AppStateProvider(children: Element) -> Element {
     #[cfg(not(feature = "server"))]
     use_hook(|| {
         spawn(async {
+            #[cfg(feature = "native")]
+            crate::native_page::storage::remove(RETIRED_LIBRARY_KEY);
+            #[cfg(not(feature = "native"))]
             let _ = document::eval(&format!(
                 "window.localStorage.removeItem({RETIRED_LIBRARY_KEY:?});"
             ))

@@ -12,7 +12,7 @@ use serde::{Serialize, de::DeserializeOwned};
 /// coalesces the changes behind it), any running transition, and then idle
 /// time. Backgrounding cuts the wait short: that is the last moment a write
 /// is sure to land before the app may be killed.
-#[cfg(not(feature = "server"))]
+#[cfg(not(any(feature = "server", feature = "native")))]
 const PERSIST_WHEN_IDLE_JS: &str = r#"
 const delay = __PERSIST_DELAY_MS__;
 // Awaited to the end: a native renderer closes the channel once the script
@@ -46,7 +46,8 @@ dioxus.send(true);
 /// database engine in every client binary.
 ///
 /// Changes reach storage at most once per `persist_after_ms`, and never during
-/// a route transition - see [`PERSIST_WHEN_IDLE_JS`]. Size the delay to the
+/// a route transition - see `PERSIST_WHEN_IDLE_JS`. On Dioxus Native the
+/// storage is a file for each key (see `native_page::storage`). Size the delay to the
 /// value: a large one that changes often wants a long one.
 pub fn use_persistent_signal<T>(
     key: &'static str,
@@ -74,10 +75,25 @@ where
             }
             let key_literal = key_literal.clone();
             spawn(async move {
-                let script =
-                    format!("dioxus.send(window.localStorage.getItem({key_literal}) ?? '');");
-                let mut eval = document::eval(&script);
-                if let Ok(raw) = eval.recv::<String>().await
+                // A file on Dioxus Native, read off the UI thread: a library
+                // runs to megabytes.
+                #[cfg(feature = "native")]
+                let raw = {
+                    let _ = key_literal;
+                    tokio::task::spawn_blocking(move || crate::native_page::storage::get(key))
+                        .await
+                        .ok()
+                        .flatten()
+                        .ok_or(())
+                };
+                #[cfg(not(feature = "native"))]
+                let raw = {
+                    let script =
+                        format!("dioxus.send(window.localStorage.getItem({key_literal}) ?? '');");
+                    let mut eval = document::eval(&script);
+                    eval.recv::<String>().await
+                };
+                if let Ok(raw) = raw
                     && !raw.is_empty()
                     && let Ok(cached) = serde_json::from_str::<T>(&raw)
                 {
@@ -99,9 +115,14 @@ where
             }
             let scheduled = scheduled.clone();
             spawn(async move {
-                let gate = PERSIST_WHEN_IDLE_JS
-                    .replace("__PERSIST_DELAY_MS__", &persist_after_ms.to_string());
-                let _ = document::eval(&gate).recv::<bool>().await;
+                #[cfg(feature = "native")]
+                crate::native_page::sleep(u64::from(persist_after_ms)).await;
+                #[cfg(not(feature = "native"))]
+                {
+                    let gate = PERSIST_WHEN_IDLE_JS
+                        .replace("__PERSIST_DELAY_MS__", &persist_after_ms.to_string());
+                    let _ = document::eval(&gate).recv::<bool>().await;
+                }
                 // Released before serializing, so a change that lands while
                 // this write is out schedules the next one instead of being
                 // folded into a snapshot already taken.
@@ -109,13 +130,24 @@ where
                 let Ok(serialized) = serde_json::to_string(&*value.peek()) else {
                     return;
                 };
-                let serialized_literal = serde_json::to_string(&serialized)
-                    .expect("serialized cache snapshot is a valid JS literal");
-                let key_literal = serde_json::to_string(key).expect("cache key is serializable");
-                let script = format!(
-                    "window.localStorage.setItem({key_literal}, {serialized_literal}); dioxus.send(true);"
-                );
-                let _ = document::eval(&script).recv::<bool>().await;
+                #[cfg(feature = "native")]
+                {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        crate::native_page::storage::set(key, &serialized);
+                    })
+                    .await;
+                }
+                #[cfg(not(feature = "native"))]
+                {
+                    let serialized_literal = serde_json::to_string(&serialized)
+                        .expect("serialized cache snapshot is a valid JS literal");
+                    let key_literal =
+                        serde_json::to_string(key).expect("cache key is serializable");
+                    let script = format!(
+                        "window.localStorage.setItem({key_literal}, {serialized_literal}); dioxus.send(true);"
+                    );
+                    let _ = document::eval(&script).recv::<bool>().await;
+                }
             });
         });
 

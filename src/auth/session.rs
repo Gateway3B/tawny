@@ -96,6 +96,7 @@ pub fn use_session_provider() -> Session {
             if connection > 0 {
                 g3_cache::set_cache_owner(None).await;
             }
+            #[cfg(not(feature = "native"))]
             let mut retries = None;
             loop {
                 match connect().await {
@@ -117,9 +118,16 @@ pub fn use_session_provider() -> Session {
                         if !session.matches(&account.id) {
                             session.adopt(account);
                         }
-                        let retries = retries.get_or_insert_with(|| document::eval(RETRY_WHEN_JS));
-                        if retries.recv::<bool>().await.is_err() {
-                            return;
+                        // No script to wake it: try again on the script's interval.
+                        #[cfg(feature = "native")]
+                        crate::native_page::sleep(15_000).await;
+                        #[cfg(not(feature = "native"))]
+                        {
+                            let retries =
+                                retries.get_or_insert_with(|| document::eval(RETRY_WHEN_JS));
+                            if retries.recv::<bool>().await.is_err() {
+                                return;
+                            }
                         }
                     }
                     Err(ConnectError::Refused(error)) => {
@@ -149,6 +157,7 @@ const COULD_NOT_CONNECT: &str =
 
 /// Wakes a remembered but unconfirmed session to try again: when the device
 /// says it is online, when the app comes back into view, and every so often.
+#[cfg(not(feature = "native"))]
 const RETRY_WHEN_JS: &str = r#"
 let waiting = null;
 const retry = () => {
@@ -189,10 +198,17 @@ async fn connect() -> Result<Account, ConnectError> {
     // Bound the whole attempt, including a server that accepts a connection
     // but never replies. Dropping the losing future also cancels its request.
     let deadline = Box::pin(async {
-        let mut timer = document::eval(
-            "await new Promise(resolve => setTimeout(resolve, 20000)); dioxus.send(true);",
-        );
-        let _ = timer.recv::<bool>().await;
+        // On Dioxus Native the script would answer at once, and every attempt
+        // would time out before its request left.
+        #[cfg(feature = "native")]
+        crate::native_page::sleep(20_000).await;
+        #[cfg(not(feature = "native"))]
+        {
+            let mut timer = document::eval(
+                "await new Promise(resolve => setTimeout(resolve, 20000)); dioxus.send(true);",
+            );
+            let _ = timer.recv::<bool>().await;
+        }
         Err(ConnectError::Unreachable(
             "Connection timed out. Check your internet connection and try again.".to_string(),
         ))
@@ -221,22 +237,34 @@ fn remember_account(account: &Account) {
     let Ok(serialized) = serde_json::to_string(account) else {
         return;
     };
-    let literal = serde_json::to_string(&serialized).expect("a string is a valid JS literal");
-    document::eval(&format!(
-        "window.localStorage.setItem({REMEMBERED_ACCOUNT_KEY:?}, {literal});"
-    ));
+    #[cfg(feature = "native")]
+    crate::native_page::storage::set(REMEMBERED_ACCOUNT_KEY, &serialized);
+    #[cfg(not(feature = "native"))]
+    {
+        let literal = serde_json::to_string(&serialized).expect("a string is a valid JS literal");
+        document::eval(&format!(
+            "window.localStorage.setItem({REMEMBERED_ACCOUNT_KEY:?}, {literal});"
+        ));
+    }
 }
 
 fn forget_remembered_account() {
+    #[cfg(feature = "native")]
+    crate::native_page::storage::remove(REMEMBERED_ACCOUNT_KEY);
+    #[cfg(not(feature = "native"))]
     document::eval(&format!(
         "window.localStorage.removeItem({REMEMBERED_ACCOUNT_KEY:?});"
     ));
 }
 
 async fn remembered_account() -> Option<Account> {
+    #[cfg(feature = "native")]
+    let raw = crate::native_page::storage::get(REMEMBERED_ACCOUNT_KEY)?;
+    #[cfg(not(feature = "native"))]
     let mut eval = document::eval(&format!(
         "dioxus.send(window.localStorage.getItem({REMEMBERED_ACCOUNT_KEY:?}) ?? '');"
     ));
+    #[cfg(not(feature = "native"))]
     let raw = eval.recv::<String>().await.ok()?;
     serde_json::from_str(&raw).ok()
 }

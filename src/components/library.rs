@@ -646,10 +646,15 @@ pub fn ChannelDetail(id: String) -> Element {
         if previous_tab() != current {
             previous_tab.set(current);
             spawn(async move {
-                let mut eval = document::eval(
-                    "window[Symbol.for('tawny.scroll-memory')]?.release?.(); document.querySelector('.g3-content-scroll')?.scrollTo({ top: 0, behavior: 'instant' }); dioxus.send(true);",
-                );
-                let _ = eval.recv::<bool>().await;
+                #[cfg(feature = "native")]
+                crate::native_page::scroll_content_to_top(false).await;
+                #[cfg(not(feature = "native"))]
+                {
+                    let mut eval = document::eval(
+                        "window[Symbol.for('tawny.scroll-memory')]?.release?.(); document.querySelector('.g3-content-scroll')?.scrollTo({ top: 0, behavior: 'instant' }); dioxus.send(true);",
+                    );
+                    let _ = eval.recv::<bool>().await;
+                }
             });
         }
     });

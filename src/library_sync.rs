@@ -24,6 +24,7 @@ use dioxus::prelude::*;
 
 /// Sends whenever the device should check, coalescing bursts: coming back to
 /// the app fires visibility, focus and the native resume event together.
+#[cfg(not(feature = "native"))]
 const CHECK_WHEN_JS: &str = r#"
 let waiting = null;
 const check = () => {
@@ -62,10 +63,22 @@ pub fn LibrarySync() -> Element {
 }
 
 async fn watch(app_state: AppState) {
+    #[cfg(not(feature = "native"))]
     let mut checks =
         document::eval(&CHECK_WHEN_JS.replace("__EVERY_MS__", &CHECK_EVERY_MS.to_string()));
     let mut last: Option<LibraryChanges> = None;
-    while checks.recv::<bool>().await.is_ok() {
+    // Dioxus Native runs no script: check now, then on the script's interval.
+    #[cfg(feature = "native")]
+    let mut first = true;
+    loop {
+        #[cfg(feature = "native")]
+        if !std::mem::take(&mut first) {
+            crate::native_page::sleep(u64::from(CHECK_EVERY_MS)).await;
+        }
+        #[cfg(not(feature = "native"))]
+        if checks.recv::<bool>().await.is_err() {
+            break;
+        }
         // Signed out, offline or failing: try again at the next check.
         let Ok(now) = get_library_changes().await else {
             continue;

@@ -11,15 +11,19 @@ pub fn use_after_first_paint() -> ReadSignal<bool> {
     let mut painted = use_signal(|| false);
     use_effect(move || {
         spawn(async move {
+            #[cfg(feature = "native")]
+            crate::native_page::next_frame().await;
             // A frame, then a task, so the work lands after that frame's paint.
             // The timer is a ceiling for a webview that has stopped drawing,
             // where frame callbacks never come.
+            #[cfg(not(feature = "native"))]
             let mut eval = document::eval(
                 "let sent = false;
                 const done = () => { if (!sent) { sent = true; dioxus.send(true); } };
                 requestAnimationFrame(() => setTimeout(done, 0));
                 setTimeout(done, 200);",
             );
+            #[cfg(not(feature = "native"))]
             let _ = eval.recv::<bool>().await;
             painted.set(true);
         });

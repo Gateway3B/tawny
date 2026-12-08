@@ -631,6 +631,12 @@ pub fn DownloadsSync() -> Element {
 /// Hides every way to download where it cannot work, rather than letting
 /// each one fail when tapped.
 async fn check_support(mut app_state: AppState) {
+    // Kept videos live in the web player's offline storage, which Dioxus
+    // Native does not have until its own player does.
+    if cfg!(feature = "native") {
+        app_state.downloads_supported.set(false);
+        return;
+    }
     if let Ok(supported) = document::eval(DOWNLOADS_SUPPORTED_JS).recv::<bool>().await
         && !supported
     {

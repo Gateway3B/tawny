@@ -265,13 +265,22 @@ fn ThemedApp() -> Element {
             .bg
             .clone();
         spawn(async move {
-            let script = format!(
-                "document.documentElement.style.setProperty('--route-transition-bg', {background:?});\
-                 document.documentElement.style.setProperty('--g3-color-bg', {background:?});\
-                 dioxus.send(true);"
-            );
-            let mut eval = document::eval(&script);
-            let _ = eval.recv::<bool>().await;
+            #[cfg(feature = "native")]
+            crate::native_page::set_root_properties(vec![
+                ("--route-transition-bg", background.clone()),
+                ("--g3-color-bg", background),
+            ])
+            .await;
+            #[cfg(not(feature = "native"))]
+            {
+                let script = format!(
+                    "document.documentElement.style.setProperty('--route-transition-bg', {background:?});\
+                     document.documentElement.style.setProperty('--g3-color-bg', {background:?});\
+                     dioxus.send(true);"
+                );
+                let mut eval = document::eval(&script);
+                let _ = eval.recv::<bool>().await;
+            }
         });
     });
 
@@ -279,6 +288,9 @@ fn ThemedApp() -> Element {
     // `LOCAL_UTC_OFFSET` and redraw when the answer lands. An eval whose
     // answer fails (the page reloading under it on native) is asked again.
     use_effect(move || {
+        #[cfg(feature = "native")]
+        crate::models::set_local_utc_offset_minutes(crate::native_page::local_utc_offset_minutes());
+        #[cfg(not(feature = "native"))]
         spawn(async move {
             for _ in 0..3 {
                 let mut eval = document::eval("dioxus.send(-new Date().getTimezoneOffset());");
