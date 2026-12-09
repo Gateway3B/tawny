@@ -28,6 +28,8 @@ pub(crate) struct NativePlayback {
     pub position: f64,
     pub duration: Option<f64>,
     pub controls_hidden: bool,
+    /// The options menu (speed, audio only) is up
+    pub options_open: bool,
 }
 
 impl NativePlayback {
@@ -124,6 +126,7 @@ impl NativeMedia {
                 position: state.current_time,
                 duration: state.duration,
                 controls_hidden: self.state.peek().controls_hidden,
+                options_open: self.state.peek().options_open,
             };
             if *self.state.peek() != next {
                 self.state.set(next);
@@ -158,6 +161,24 @@ impl NativeMedia {
             }
         });
         let _ = self.refresh();
+        self.show_controls();
+    }
+
+    /// `playbackRate`; Blitz keeps the sound's pitch
+    pub fn set_rate(self, rate: f64) {
+        #[cfg(feature = "native")]
+        self.with(|media| media.set_rate(rate));
+        #[cfg(not(feature = "native"))]
+        let _ = rate;
+    }
+
+    /// Open or close the options menu
+    pub fn toggle_options(mut self) {
+        if !Self::active() {
+            return;
+        }
+        let open = !self.state.peek().options_open;
+        self.state.write().options_open = open;
         self.show_controls();
     }
 
@@ -217,7 +238,9 @@ impl NativeMedia {
             #[cfg(feature = "native")]
             tokio::time::sleep(std::time::Duration::from_millis(HIDE_AFTER_MS)).await;
             let mut state = self.state;
-            if *self.hide_generation.peek() == generation && state.peek().playing {
+            // Not while the options menu is up: it lives in the controls
+            let idle = state.peek().playing && !state.peek().options_open;
+            if *self.hide_generation.peek() == generation && idle {
                 state.write().controls_hidden = true;
             }
         });

@@ -41,6 +41,7 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
     let autoplay_enabled = app_state.settings.read().autoplay_for(is_short);
     let autoplay_video_id = video_id.clone();
     let mut autoplay_settings = app_state.settings;
+    let mut speed_settings = app_state.settings;
     // A run is anything with somewhere to go: a queue ahead, a playlist being
     // run, a video stepped back from, or any combination. Each direction is
     // independently rendered below, so an unavailable side is absent rather than
@@ -169,6 +170,7 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         aria_label: "Player settings",
                         title: "Player settings",
                         "data-player-action": "settings",
+                        onclick: move |_| native_media.toggle_options(),
                         Settings2 { size: 22 }
                     }
                 }
@@ -223,7 +225,10 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                     }
                 }
             }
-            div { class: "player-options-menu", "data-player-options-menu": "", hidden: true,
+            div {
+                class: "player-options-menu",
+                "data-player-options-menu": "",
+                hidden: !native.options_open,
                 div { class: "player-options-section",
                     strong { "Playback speed" }
                     div { class: "player-option-grid",
@@ -232,6 +237,14 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                                 r#type: "button",
                                 class: "player-option-button",
                                 "data-player-speed": "{speed}",
+                                // The page script handles these elsewhere
+                                onclick: move |_| {
+                                    if NativeMedia::active() {
+                                        native_media.set_rate(speed);
+                                        speed_settings.write().set_speed_for(is_short, speed);
+                                        native_media.toggle_options();
+                                    }
+                                },
                                 "{speed}×"
                             }
                         }
@@ -352,6 +365,7 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         aria_label: "Playback speed",
                         title: "Change playback speed",
                         "data-player-action": "speed",
+                        onclick: move |_| native_media.toggle_options(),
                         span { "data-player-speed-label": "", "{current_speed}×" }
                     }
                     if expanded {
@@ -428,6 +442,9 @@ fn native_controls_class(native: &NativePlayback) -> String {
     }
     if native.muted {
         class.push_str(" is-muted");
+    }
+    if native.options_open {
+        class.push_str(" options-open");
     }
     class
 }

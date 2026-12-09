@@ -1299,6 +1299,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                         },
                         onloadedmetadata: move |_| {
                             let _ = native_media.refresh();
+                            native_media.set_rate(current_speed);
                             set_player_speed(current_speed);
                         },
                         onratechange: move |_| persist_player_speed(app_state, is_short),
