@@ -303,6 +303,13 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         aria_label: "Captions",
                         title: "Captions",
                         "data-player-action": "captions",
+                        // The page script presses the toggle bridge below;
+                        // Dioxus Native has no script to do it.
+                        onclick: move |_| {
+                            if NativeMedia::active() && !captions_for_toggle().is_empty() {
+                                captions_enabled.toggle();
+                            }
+                        },
                         Captions { size: 21 }
                     }
                     button {

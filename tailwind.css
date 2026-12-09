@@ -525,6 +525,30 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   text-align: center;
 }
 
+/* Dioxus Native draws no <track> cues; the player shows them itself, as a
+   browser would: bottom centre, one box per line, above the control bar. */
+.player-native-captions {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 12%;
+  display: flex;
+  max-width: 90%;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1em;
+  transform: translateX(-50%);
+  pointer-events: none;
+  text-align: center;
+  font-size: 1.15rem;
+}
+
+.player-native-captions span {
+  padding: 0.05em 0.35em;
+  background: rgba(0, 0, 0, 0.74);
+  color: #fff;
+}
+
 .tawny-player-controls,
 .player-controls-scrim,
 .player-controls-top,

@@ -396,6 +396,148 @@ fn percent_encode(text: &str) -> String {
     out
 }
 
+/// One caption: when it shows, and its lines without markup
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Cue {
+    start: f64,
+    end: f64,
+    text: String,
+}
+
+/// The cues of a WebVTT file, in file order. Styling, regions, notes and
+/// cue settings are dropped; tags (`<c>`, `<i>`, YouTube's per-word
+/// `<00:00:01.500>`) are stripped and entities decoded. A rolling automatic
+/// track repeats each cue's last line as the next one's first; only the new
+/// line is kept, so the overlay does not jump between one line and two.
+pub(crate) fn parse_vtt(text: &str) -> Vec<Cue> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut cues: Vec<Cue> = Vec::new();
+    for block in text.split("\n\n") {
+        let mut lines = block.lines().skip_while(|line| !line.contains("-->"));
+        let Some(timing) = lines.next() else { continue };
+        let mut times = timing.split("-->");
+        let (Some(start), Some(end)) = (
+            times.next().and_then(vtt_time),
+            times
+                .next()
+                .and_then(|rest| rest.split_whitespace().next())
+                .and_then(vtt_time),
+        ) else {
+            continue;
+        };
+        let mut shown: Vec<String> = lines
+            .map(strip_tags)
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty())
+            .collect();
+        if let Some(previous) = cues.last()
+            && shown.len() > 1
+            && previous.text.lines().last() == shown.first().map(String::as_str)
+        {
+            shown.remove(0);
+        }
+        if shown.is_empty() {
+            continue;
+        }
+        cues.push(Cue {
+            start,
+            end,
+            text: shown.join("\n"),
+        });
+    }
+    cues
+}
+
+/// `hh:mm:ss.ttt` or `mm:ss.ttt`, in seconds
+fn vtt_time(value: &str) -> Option<f64> {
+    let mut seconds = 0.0;
+    for part in value.trim().split(':') {
+        seconds = seconds * 60.0 + part.trim().parse::<f64>().ok()?;
+    }
+    Some(seconds)
+}
+
+fn strip_tags(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut in_tag = false;
+    for character in line.chars() {
+        match character {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => out.push(character),
+            _ => {}
+        }
+    }
+    out.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", "\u{a0}")
+        .replace("&amp;", "&")
+}
+
+/// The cue showing at `seconds`, the latest to start when cues overlap
+pub(crate) fn cue_at(cues: &[Cue], seconds: f64) -> Option<&str> {
+    cues.iter()
+        .filter(|cue| cue.start <= seconds && seconds < cue.end)
+        .max_by(|a, b| a.start.total_cmp(&b.start))
+        .map(|cue| cue.text.as_str())
+}
+
+/// The chosen caption track over the picture, where no browser draws the
+/// `<track>`'s cues (Dioxus Native). Renders nothing in the other builds.
+#[component]
+pub(crate) fn NativeCaptions() -> Element {
+    let app_state = use_context::<crate::state::AppState>();
+    let native_media = use_context::<NativeMedia>();
+    let url = use_memo(move || {
+        if !NativeMedia::active() || !(app_state.captions_enabled)() {
+            return None;
+        }
+        let selected = (app_state.selected_caption)()?;
+        (app_state.active_captions)()
+            .get(selected)
+            .map(|track| track.url.clone())
+    });
+    let cues = use_resource(move || async move {
+        let Some(url) = url() else {
+            return Vec::new();
+        };
+        fetch_text(&url)
+            .await
+            .map(|text| parse_vtt(&text))
+            .unwrap_or_default()
+    });
+    let position = native_media.state.read().position;
+    let cues = cues.read();
+    let Some(text) = cues.as_ref().and_then(|cues| cue_at(cues, position)) else {
+        return rsx! {};
+    };
+
+    rsx! {
+        div { class: "player-native-captions", aria_live: "polite",
+            for line in text.lines() {
+                span { "{line}" }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "native")]
+async fn fetch_text(url: &str) -> Option<String> {
+    reqwest::get(url)
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .text()
+        .await
+        .ok()
+}
+
+#[cfg(not(feature = "native"))]
+async fn fetch_text(_url: &str) -> Option<String> {
+    None
+}
+
 /// `1:02:03`, or `2:03` under an hour
 pub(crate) fn time_label(seconds: f64) -> String {
     let seconds = seconds.max(0.0) as u64;
@@ -545,6 +687,17 @@ mod tests {
 
         let progressive = source(PlaybackProtocol::Progressive, "video/mp4; codecs=\"avc1\"");
         assert_eq!(native_src(&progressive, false, ""), progressive.url);
+    }
+
+    #[test]
+    fn webvtt_cues_without_markup_or_rolling_repeats() {
+        let vtt = "WEBVTT\nKind: captions\n\nNOTE ignored\n\n00:00:01.000 --> 00:00:03.500 align:start position:0%\nHello <c>there</c> &amp; you\n\n1\n00:00:03.500 --> 00:00:05.000\nHello there & you\nnext<00:00:04.000><c> line</c>\n\n01:00:00.000 --> 01:00:01.000\n<i>late</i>\n";
+        let cues = parse_vtt(vtt);
+        assert_eq!(cues.len(), 3, "{cues:?}");
+        assert_eq!(cue_at(&cues, 2.0), Some("Hello there & you"));
+        assert_eq!(cue_at(&cues, 4.0), Some("next line"));
+        assert_eq!(cue_at(&cues, 3600.5), Some("late"));
+        assert_eq!(cue_at(&cues, 6.0), None);
     }
 
     #[test]

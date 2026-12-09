@@ -1365,6 +1365,8 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                         }
                     }
 
+                    native_media::NativeCaptions {}
+
                     div { class: "player-buffering-indicator", aria_hidden: "true",
                         div { class: "player-buffering-ring" }
                     }
