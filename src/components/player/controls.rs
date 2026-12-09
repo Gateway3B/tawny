@@ -5,13 +5,17 @@ use dioxus_icons::lucide::{
 };
 use g3_route_transitions::{animated_back_or_navigate, animated_navigate};
 
-use super::NativePlayerBridges;
+use super::{
+    NativeMedia, NativePlayerBridges,
+    native_media::{NativePlayback, time_label},
+};
 use crate::{app::Route, state::AppState};
 
 /// Controls subscribe to presentation state without owning the media element.
 #[component]
 pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -> Element {
     let app_state = use_context::<AppState>();
+    let native_media = use_context::<NativeMedia>();
     // Progress changes do not change the controls' video identity or labels.
     let control_video = use_memo(move || {
         app_state.active_video.read().as_ref().map(|video| {
@@ -56,10 +60,21 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
     let previous_label = format!("Previous in {run_name}");
     let step_forward_id = video_id.clone();
     let step_back_id = video_id.clone();
+    // Dioxus Native's playback (see `native_media`). In the other builds it
+    // never changes from its default, so these render the markup the page
+    // script expects and then never touch what the script changed.
+    let native = *native_media.state.read();
+    let root_class = native_controls_class(&native);
+    let position_label = time_label(native.position);
+    let duration_label = time_label(native.duration.unwrap_or(0.0));
+    let played = native.ratio() * 100.0;
+    let progress_value = (native.ratio() * 10000.0).round().to_string();
+    let progress_style = NativeMedia::active()
+        .then(|| format!("--player-progress: {played}%; --player-buffered: 100%;"));
 
     rsx! {
         div {
-            class: "tawny-player-controls controls-visible",
+            class: "{root_class}",
             role: "group",
             aria_label: "Video controls",
             div { class: "player-controls-scrim" }
@@ -76,6 +91,11 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                     // animation from whatever came before, which
                     // is not always the page under the sheet.
                     "data-player-action": "back",
+                    onclick: move |_| {
+                        if NativeMedia::active() {
+                            spawn(animated_back_or_navigate(Route::Feed {}));
+                        }
+                    },
                     ChevronLeft { size: 26 }
                 }
                 strong { class: "player-overlay-title", "{playback_title}" }
@@ -183,6 +203,7 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                     aria_label: "Play",
                     title: "Play or pause",
                     "data-player-action": "toggle",
+                    onclick: move |_| native_media.toggle(),
                     span { class: "player-play-icon", Play { size: 38, fill: "currentColor" } }
                     span { class: "player-pause-icon", Pause { size: 38, fill: "currentColor" } }
                 }
@@ -250,9 +271,9 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
             div { class: "player-controls-bottom",
                 div { class: "player-control-row",
                     span { class: "player-time",
-                        span { "data-player-current-time": "", "0:00" }
+                        span { "data-player-current-time": "", "{position_label}" }
                         span { class: "player-time-separator", " / " }
-                        span { "data-player-duration": "", "0:00" }
+                        span { "data-player-duration": "", "{duration_label}" }
                         // Current chapter, to the right of the clock; tapping it
                         // opens the chapter list rather than making the user scrub.
                     button {
@@ -272,6 +293,7 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         aria_label: "Mute",
                         title: "Mute",
                         "data-player-action": "mute",
+                        onclick: move |_| native_media.toggle_muted(),
                         span { class: "player-volume-icon", Volume2 { size: 20 } }
                         span { class: "player-muted-icon", VolumeX { size: 20 } }
                     }
@@ -372,12 +394,33 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         min: "0",
                         max: "10000",
                         step: "1",
-                        value: "0",
+                        value: "{progress_value}",
+                        style: progress_style,
                         aria_label: "Video progress",
                         "data-player-progress": "",
+                        oninput: move |event: Event<FormData>| {
+                            if let Ok(value) = event.value().parse::<f64>() {
+                                native_media.seek_ratio(value / 10000.0);
+                            }
+                        },
                     }
                 }
             }
         }
     }
+}
+
+/// The classes the page script toggles, from Dioxus Native's playback
+fn native_controls_class(native: &NativePlayback) -> String {
+    let mut class = String::from("tawny-player-controls");
+    if !native.controls_hidden {
+        class.push_str(" controls-visible");
+    }
+    if native.playing {
+        class.push_str(" is-playing");
+    }
+    if native.muted {
+        class.push_str(" is-muted");
+    }
+    class
 }

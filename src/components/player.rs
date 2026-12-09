@@ -30,9 +30,11 @@ use g3_ui::{
 mod controls;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod fullscreen;
+mod native_media;
 
 use super::{DownloadButton, VideoGrid, linkify::Linkified};
 use controls::PlayerControls;
+use native_media::NativeMedia;
 
 /// The player's transport fetches from the webview, not through the server
 /// functions, so it has to be told the backend the viewer chose in settings -
@@ -714,6 +716,7 @@ window[key] = {
 #[component]
 pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
     let app_state = use_context::<AppState>();
+    let native_media = use_context_provider(NativeMedia::new);
     // Remembered per viewer rather than per video: chosen once, every desktop
     // video opens on the wider stage. The setting is the state rather than
     // something copied into a signal at mount - the stored settings are read
@@ -900,6 +903,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
     // own (the transport checks the element is still on the page).
     use_effect(move || {
         if playing_id().is_none() {
+            native_media.unmount();
             let _ = document::eval(STOP_PLAYER_JS);
         }
     });
@@ -1179,7 +1183,9 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
         });
 
     let playback_source = playback_session.as_ref().map(|session| {
-        if source_is_transportable(&session.primary) {
+        if let Some(source) = native_media::playable_source(session) {
+            source
+        } else if source_is_transportable(&session.primary) {
             session.primary.clone()
         } else {
             session
@@ -1206,6 +1212,17 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
             .as_ref()
             .is_some_and(source_is_transportable);
     let is_short = video.is_short;
+    // Dioxus Native plays the file itself; elsewhere the transport attaches
+    // the session and the element has no `src` of its own.
+    let native_src = playback_source
+        .as_ref()
+        .filter(|_| NativeMedia::active())
+        .map(|source| {
+            native_media::native_src(source, video.audio_only, &preferred_audio_language)
+        });
+    let native_progress_id = video.id.clone();
+    let native_pause_id = video.id.clone();
+    let native_ended_id = video.id.clone();
     let errored_video_id = video.id.clone();
     let retried_video_id = video.id.clone();
     let current_speed = app_state.settings.read().speed_for(is_short);
@@ -1261,7 +1278,11 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                         playsinline: true,
                         crossorigin: "anonymous",
                         poster: "{video.thumbnail_url}",
-                        onmounted: move |_| {
+                        src: native_src,
+                        onmounted: move |event| {
+                            if native_media.mount(&event.data(), attach_resume_seconds) {
+                                return;
+                            }
                             if let Some(session) = session_to_attach.clone() {
                                 attach_player_session(
                                     session,
@@ -1276,8 +1297,50 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                                 );
                             }
                         },
-                        onloadedmetadata: move |_| set_player_speed(current_speed),
+                        onloadedmetadata: move |_| {
+                            let _ = native_media.refresh();
+                            set_player_speed(current_speed);
+                        },
                         onratechange: move |_| persist_player_speed(app_state, is_short),
+                        // Only Dioxus Native has a handle for these to read;
+                        // elsewhere the page script follows the element.
+                        ondurationchange: move |_| { let _ = native_media.refresh(); },
+                        onplay: move |_| {
+                            let _ = native_media.refresh();
+                            native_media.show_controls();
+                        },
+                        ontimeupdate: move |_| {
+                            if let Some(seconds) = native_media.refresh()
+                                && app_state.record_progress(&native_progress_id, seconds)
+                            {
+                                app_state.sync_progress(false);
+                            }
+                        },
+                        onpause: move |_| {
+                            let _ = native_media.refresh();
+                            if !NativeMedia::active() {
+                                return;
+                            }
+                            match native_media.position_now() {
+                                Some(seconds) if app_state.record_progress(&native_pause_id, seconds) => {
+                                    app_state.sync_progress(true);
+                                }
+                                _ => app_state.flush_progress(),
+                            }
+                        },
+                        onended: move |_| {
+                            let _ = native_media.refresh();
+                            native_media.show_controls();
+                            // The page script presses the autoplay bridge at
+                            // the end; here the decision is made directly.
+                            if NativeMedia::active()
+                                && app_state.settings.read().autoplay_for(is_short)
+                                && let Some(next) = app_state.take_next_queued(&native_ended_id)
+                            {
+                                on_advance.call(next);
+                            }
+                        },
+                        onclick: move |_| native_media.tap(),
                         onerror: move |_| {
                             // Re-resolve the session a couple of times: playback
                             // URLs expire, and a fresh resolve is the fix. When

@@ -22,6 +22,8 @@ dioxus-native = { git = "https://github.com/Gateway3B/blitz", branch = "g3", opt
     "system-fonts",
     "text-transform-icu",
     "vello-gpu",
+    # The player: sound, and pictures from an MP4's H.264 track
+    "video",
 ] }
 # The native page work in `native_page.rs` reaches into Dioxus Native's document.
 blitz-dom = { git = "https://github.com/Gateway3B/blitz", branch = "g3", optional = true, default-features = false }

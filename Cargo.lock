@@ -94,7 +94,7 @@ dependencies = [
 [[package]]
 name = "accesskit_xplat"
 version = "0.2.2"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "accesskit",
  "accesskit_android",
@@ -252,6 +252,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
+name = "alsa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "812947049edcd670a82cd5c73c3661d2e58468577ba8489de58e1a73c04cbd5d"
+dependencies = [
+ "alsa-sys",
+ "bitflags 2.13.1",
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
+name = "alsa-sys"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad7569085a265dd3f607ebecce7458eaab2132a84393534c95b18dcbc3f31e04"
+dependencies = [
+ "libc",
+ "pkg-config",
+]
+
+[[package]]
 name = "ammonia"
 version = "4.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -337,7 +359,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 [[package]]
 name = "anyrender"
 version = "0.15.1"
-source = "git+https://github.com/Gateway3B/anyrender?rev=f52a04402c118bfb92853dac18f3bfe581d11085#f52a04402c118bfb92853dac18f3bfe581d11085"
+source = "git+https://github.com/Gateway3B/anyrender?rev=10c64ebcd1120cf8bf580dce68755e49c2042ba8#10c64ebcd1120cf8bf580dce68755e49c2042ba8"
 dependencies = [
  "image_filters_types",
  "kurbo",
@@ -349,7 +371,7 @@ dependencies = [
 [[package]]
 name = "anyrender_vello_cpu"
 version = "0.19.0"
-source = "git+https://github.com/Gateway3B/anyrender?rev=f52a04402c118bfb92853dac18f3bfe581d11085#f52a04402c118bfb92853dac18f3bfe581d11085"
+source = "git+https://github.com/Gateway3B/anyrender?rev=10c64ebcd1120cf8bf580dce68755e49c2042ba8#10c64ebcd1120cf8bf580dce68755e49c2042ba8"
 dependencies = [
  "anyrender",
  "bytemuck",
@@ -366,7 +388,7 @@ dependencies = [
 [[package]]
 name = "anyrender_vello_gpu"
 version = "0.12.1"
-source = "git+https://github.com/Gateway3B/anyrender?rev=f52a04402c118bfb92853dac18f3bfe581d11085#f52a04402c118bfb92853dac18f3bfe581d11085"
+source = "git+https://github.com/Gateway3B/anyrender?rev=10c64ebcd1120cf8bf580dce68755e49c2042ba8#10c64ebcd1120cf8bf580dce68755e49c2042ba8"
 dependencies = [
  "anyrender",
  "debug_timer 0.1.3 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -427,7 +449,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "x11rb 0.13.2",
 ]
 
@@ -992,7 +1014,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -1038,7 +1060,7 @@ dependencies = [
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -1049,7 +1071,7 @@ dependencies = [
 [[package]]
 name = "blitz-net"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "blitz-traits",
  "data-url",
@@ -1063,7 +1085,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "anyrender",
  "blitz-dom",
@@ -1085,7 +1107,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -1099,17 +1121,26 @@ dependencies = [
  "jni 0.21.1",
  "keyboard-types",
  "kurbo",
+ "mp4",
+ "ndk",
+ "openh264",
+ "reqwest 0.13.5",
+ "rodio",
+ "roxmltree",
+ "rustls",
+ "symphonia",
  "url",
  "wasm-bindgen",
  "web-sys",
  "web-time",
+ "webpki-roots 1.0.11",
  "winit",
 ]
 
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.1",
@@ -1890,6 +1921,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "coreaudio-rs"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d5d7dca3ebcf65a035582c9ad4385371a9d9ee6537474d2a278f4e1e475bb58"
+dependencies = [
+ "bitflags 2.13.1",
+ "libc",
+ "objc2-audio-toolbox",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "cpal"
+version = "0.18.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+dependencies = [
+ "alsa",
+ "block2 0.6.2",
+ "coreaudio-rs",
+ "dasp_sample",
+ "jni 0.22.4",
+ "js-sys",
+ "libc",
+ "mach2",
+ "ndk",
+ "ndk-context",
+ "num-derive",
+ "num-traits",
+ "objc2 0.6.5",
+ "objc2-audio-toolbox",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "web-sys",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2059,7 +2134,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2282,6 +2357,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "dasp_sample"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2313,7 +2394,7 @@ checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 
 [[package]]
 name = "defmt"
@@ -3011,7 +3092,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native"
 version = "0.7.0"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "android-activity",
  "anyrender",
@@ -3047,7 +3128,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.7.0"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -3356,7 +3437,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3426,7 +3507,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.8.9",
+ "libloading 0.7.4",
 ]
 
 [[package]]
@@ -3722,7 +3803,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3779,6 +3860,12 @@ dependencies = [
  "serde",
  "tempfile",
 ]
+
+[[package]]
+name = "extended"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 
 [[package]]
 name = "fancy-regex"
@@ -4971,7 +5058,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.54.0",
 ]
 
 [[package]]
@@ -5791,7 +5878,7 @@ dependencies = [
 [[package]]
 name = "image_filters_types"
 version = "0.1.0"
-source = "git+https://github.com/Gateway3B/anyrender?rev=f52a04402c118bfb92853dac18f3bfe581d11085#f52a04402c118bfb92853dac18f3bfe581d11085"
+source = "git+https://github.com/Gateway3B/anyrender?rev=10c64ebcd1120cf8bf580dce68755e49c2042ba8#10c64ebcd1120cf8bf580dce68755e49c2042ba8"
 dependencies = [
  "kurbo",
  "peniko",
@@ -6572,6 +6659,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "mach2"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
+
+[[package]]
 name = "macro-string"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6856,6 +6949,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp4"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9ef834d5ed55e494a2ae350220314dc4aacd1c43a9498b00e320e0ea352a5c3"
+dependencies = [
+ "byteorder",
+ "bytes",
+ "num-rational",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "muda"
 version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6872,7 +6979,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "png",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -6974,6 +7081,15 @@ dependencies = [
  "indexmap",
  "rustc-hash 1.1.0",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nasm-rs"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "706bf8a5e8c8ddb99128c3291d31bd21f4bcde17f0f4c20ec678d85c74faa149"
+dependencies = [
+ "log",
 ]
 
 [[package]]
@@ -7117,7 +7233,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7193,6 +7309,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-rational"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+dependencies = [
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "serde",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7228,7 +7356,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -7301,6 +7429,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-audio-toolbox"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
+dependencies = [
+ "bitflags 2.13.1",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-avf-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+dependencies = [
+ "bitflags 2.13.1",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-cloud-kit"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7336,6 +7490,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
+dependencies = [
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-core-audio-types"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
+dependencies = [
+ "bitflags 2.13.1",
+ "objc2 0.6.5",
+]
+
+[[package]]
 name = "objc2-core-data"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7366,6 +7543,7 @@ dependencies = [
  "bitflags 2.13.1",
  "block2 0.6.2",
  "dispatch2",
+ "libc",
  "objc2 0.6.5",
 ]
 
@@ -7485,6 +7663,7 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags 2.13.1",
  "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]
@@ -7729,6 +7908,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
+name = "openh264"
+version = "0.9.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a30840cd2b2cd6ae39af2544f66adf55357f68e0e4938a096fe0e9f8f412b59"
+dependencies = [
+ "openh264-sys2",
+ "wide 1.7.1",
+]
+
+[[package]]
+name = "openh264-sys2"
+version = "0.9.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8de206369120cab1be98e587adad1389e2ec00b63c62cdb3c13238000c1290a"
+dependencies = [
+ "cc",
+ "nasm-rs",
+ "walkdir",
+]
+
+[[package]]
 name = "openssl"
 version = "0.10.81"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7948,7 +8148,7 @@ dependencies = [
 [[package]]
 name = "parley_web"
 version = "0.1.0"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "icu_casemap",
  "icu_locale_core",
@@ -8234,7 +8434,7 @@ dependencies = [
 [[package]]
 name = "pixels_window_renderer"
 version = "0.10.0"
-source = "git+https://github.com/Gateway3B/anyrender?rev=f52a04402c118bfb92853dac18f3bfe581d11085#f52a04402c118bfb92853dac18f3bfe581d11085"
+source = "git+https://github.com/Gateway3B/anyrender?rev=10c64ebcd1120cf8bf580dce68755e49c2042ba8#10c64ebcd1120cf8bf580dce68755e49c2042ba8"
 dependencies = [
  "anyrender",
  "debug_timer 0.1.3 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -8685,7 +8885,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9071,6 +9271,7 @@ dependencies = [
  "cookie",
  "cookie_store",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",
@@ -9267,6 +9468,19 @@ name = "robust"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e27ee8bb91ca0adcf0ecb116293afa12d393f9c2b9b9cd54d33e8078fe19839"
+
+[[package]]
+name = "rodio"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "36e3ee0a5ca418bac59a15d5506e498ab138359edbb67257a6b8a3b93d411f39"
+dependencies = [
+ "cpal",
+ "dasp_sample",
+ "num-rational",
+ "symphonia",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "roxmltree"
@@ -9475,7 +9689,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9534,7 +9748,7 @@ dependencies = [
  "security-framework 3.7.0",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9602,6 +9816,15 @@ name = "safe_arch"
 version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "96b02de82ddbe1b636e6170c21be622223aea188ef2e139be0a5b219ec215323"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
+name = "safe_arch"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42c6efa15875e6ecb39ca61fb0b0c1a40b84fac5a5ffe71eef7d1000c8eb3f5f"
 dependencies = [
  "bytemuck",
 ]
@@ -9740,7 +9963,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b55fb86dfd3a2f5f76ea78310a88f96c4ea21a3031f8d212443d56123fd0521"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9765,7 +9988,7 @@ dependencies = [
 [[package]]
 name = "selectors"
 version = "0.43.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "bitflags 2.13.1",
  "cssparser 0.38.0",
@@ -9973,7 +10196,7 @@ dependencies = [
 [[package]]
 name = "servo_arc"
 version = "0.6.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "serde",
  "stable_deref_trait",
@@ -10246,7 +10469,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -10475,7 +10698,7 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.25.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -10534,7 +10757,7 @@ dependencies = [
 [[package]]
 name = "stylo_atoms"
 version = "0.25.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "string_cache 0.11.0",
  "string_cache_codegen 0.11.2",
@@ -10543,7 +10766,7 @@ dependencies = [
 [[package]]
 name = "stylo_derive"
 version = "0.25.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -10555,7 +10778,7 @@ dependencies = [
 [[package]]
 name = "stylo_dom"
 version = "0.25.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "bitflags 2.13.1",
  "stylo_malloc_size_of",
@@ -10564,7 +10787,7 @@ dependencies = [
 [[package]]
 name = "stylo_malloc_size_of"
 version = "0.25.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "app_units",
  "cssparser 0.38.0",
@@ -10583,7 +10806,7 @@ dependencies = [
 [[package]]
 name = "stylo_static_prefs"
 version = "0.25.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "toml 1.2.3+spec-1.1.0",
 ]
@@ -10591,7 +10814,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.6"
-source = "git+https://github.com/Gateway3B/blitz?branch=g3#43f8eff0eb04f69647124bc9525e881d20c34eac"
+source = "git+https://github.com/Gateway3B/blitz?branch=g3#d31c5fab5053d702b161eb673ac2e8e19480659a"
 dependencies = [
  "bitflags 2.13.1",
  "stylo",
@@ -10602,7 +10825,7 @@ dependencies = [
 [[package]]
 name = "stylo_traits"
 version = "0.25.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "app_units",
  "bitflags 2.13.1",
@@ -11480,6 +11703,153 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c68d531d83ec6c531150584c42a4290911964d5f0d79132b193b67252a23b71"
 
 [[package]]
+name = "symphonia"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5773a4c030a19d9bfaa090f49746ff35c75dfddfa700df7a5939d5e076a57039"
+dependencies = [
+ "lazy_static",
+ "symphonia-bundle-flac",
+ "symphonia-bundle-mp3",
+ "symphonia-codec-aac",
+ "symphonia-codec-pcm",
+ "symphonia-codec-vorbis",
+ "symphonia-core",
+ "symphonia-format-isomp4",
+ "symphonia-format-ogg",
+ "symphonia-format-riff",
+ "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-bundle-flac"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c91565e180aea25d9b80a910c546802526ffd0072d0b8974e3ebe59b686c9976"
+dependencies = [
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+ "symphonia-utils-xiph",
+]
+
+[[package]]
+name = "symphonia-bundle-mp3"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4872dd6bb56bf5eac799e3e957aa1981086c3e613b27e0ac23b176054f7c57ed"
+dependencies = [
+ "lazy_static",
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-codec-aac"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790"
+dependencies = [
+ "lazy_static",
+ "log",
+ "symphonia-core",
+]
+
+[[package]]
+name = "symphonia-codec-pcm"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e89d716c01541ad3ebe7c91ce4c8d38a7cf266a3f7b2f090b108fb0cb031d95"
+dependencies = [
+ "log",
+ "symphonia-core",
+]
+
+[[package]]
+name = "symphonia-codec-vorbis"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73"
+dependencies = [
+ "log",
+ "symphonia-core",
+ "symphonia-utils-xiph",
+]
+
+[[package]]
+name = "symphonia-core"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af"
+dependencies = [
+ "arrayvec",
+ "bitflags 1.3.2",
+ "bytemuck",
+ "lazy_static",
+ "log",
+]
+
+[[package]]
+name = "symphonia-format-isomp4"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5"
+dependencies = [
+ "encoding_rs",
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+ "symphonia-utils-xiph",
+]
+
+[[package]]
+name = "symphonia-format-ogg"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b4955c67c1ed3aa8ae8428d04ca8397fbef6a19b2b051e73b5da8b1435639cb"
+dependencies = [
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+ "symphonia-utils-xiph",
+]
+
+[[package]]
+name = "symphonia-format-riff"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2d7c3df0e7d94efb68401d81906eae73c02b40d5ec1a141962c592d0f11a96f"
+dependencies = [
+ "extended",
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-metadata"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "36306ff42b9ffe6e5afc99d49e121e0bd62fe79b9db7b9681d48e29fa19e6b16"
+dependencies = [
+ "encoding_rs",
+ "lazy_static",
+ "log",
+ "symphonia-core",
+]
+
+[[package]]
+name = "symphonia-utils-xiph"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee27c85ab799a338446b68eec77abf42e1a6f1bb490656e121c6e27bfbab9f16"
+dependencies = [
+ "symphonia-core",
+ "symphonia-metadata",
+]
+
+[[package]]
 name = "syn"
 version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11760,7 +12130,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -11778,7 +12148,7 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -11934,7 +12304,7 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 [[package]]
 name = "to_shmem"
 version = "0.8.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "cssparser 0.38.0",
  "hashbrown 0.17.1",
@@ -11948,7 +12318,7 @@ dependencies = [
 [[package]]
 name = "to_shmem_derive"
 version = "0.3.0"
-source = "git+https://github.com/Gateway3B/stylo?rev=551b088e76ab3d74ba4c45d2797fd857ba963432#551b088e76ab3d74ba4c45d2797fd857ba963432"
+source = "git+https://github.com/Gateway3B/stylo?rev=830b6e1ee844c09bcee1f96afd25c4513ac843b5#830b6e1ee844c09bcee1f96afd25c4513ac843b5"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -12431,7 +12801,7 @@ dependencies = [
  "once_cell",
  "png",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -12512,7 +12882,7 @@ version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea519dad475ee0446b8172793c3c327e4fc81dafdaf05aaac510e630000b6296"
 dependencies = [
- "wide",
+ "wide 0.7.33",
 ]
 
 [[package]]
@@ -13665,7 +14035,7 @@ dependencies = [
 [[package]]
 name = "wgpu_context"
 version = "0.11.0"
-source = "git+https://github.com/Gateway3B/anyrender?rev=f52a04402c118bfb92853dac18f3bfe581d11085#f52a04402c118bfb92853dac18f3bfe581d11085"
+source = "git+https://github.com/Gateway3B/anyrender?rev=10c64ebcd1120cf8bf580dce68755e49c2042ba8#10c64ebcd1120cf8bf580dce68755e49c2042ba8"
 dependencies = [
  "futures-intrusive",
  "objc2-core-graphics",
@@ -13720,7 +14090,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ce5da8ecb62bcd8ec8b7ea19f69a51275e91299be594ea5cc6ef7819e16cd03"
 dependencies = [
  "bytemuck",
- "safe_arch",
+ "safe_arch 0.7.4",
+]
+
+[[package]]
+name = "wide"
+version = "1.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d920ac99c3c8edce110cb8d07dbb324d6d026011dce85b1e9355b70f0adacc4f"
+dependencies = [
+ "bytemuck",
+ "safe_arch 1.2.0",
 ]
 
 [[package]]
@@ -13745,7 +14125,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
