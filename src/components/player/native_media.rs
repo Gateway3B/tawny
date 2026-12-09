@@ -47,6 +47,10 @@ impl NativePlayback {
 #[derive(Clone, Copy)]
 pub(crate) struct NativeMedia {
     pub state: Signal<NativePlayback>,
+    /// The picture heights the session's H.264 tracks come in, tallest first
+    pub heights: Signal<Vec<u32>>,
+    /// The height chosen in the menu; `None` lets Blitz pick
+    pub quality: Signal<Option<u32>>,
     #[cfg(feature = "native")]
     handle: Signal<Option<dioxus_native::MediaHandle>>,
     /// Where to start, applied once the element knows its length
@@ -60,6 +64,8 @@ impl NativeMedia {
     pub fn new() -> Self {
         Self {
             state: Signal::new(NativePlayback::default()),
+            heights: Signal::new(Vec::new()),
+            quality: Signal::new(None),
             #[cfg(feature = "native")]
             handle: Signal::new(None),
             #[cfg(feature = "native")]
@@ -115,11 +121,6 @@ impl NativeMedia {
         {
             let media = (*self.handle.peek()).clone()?;
             let state = media.state()?;
-            if state.ready
-                && let Some(seconds) = self.pending_seek.take()
-            {
-                media.seek(seconds);
-            }
             let next = NativePlayback {
                 playing: !state.paused && !state.ended,
                 muted: state.muted,
@@ -138,6 +139,35 @@ impl NativeMedia {
             }
         }
         None
+    }
+
+    /// A source finished loading: go where it should start (a resumed
+    /// video, or the position a quality change left), then read it
+    #[cfg_attr(
+        not(feature = "native"),
+        expect(unused_mut, reason = "only Dioxus Native has a seek to make")
+    )]
+    pub fn loaded(mut self) -> Option<u64> {
+        #[cfg(feature = "native")]
+        if let Some(seconds) = self.pending_seek.take() {
+            self.with(|media| media.seek(seconds));
+        }
+        self.refresh()
+    }
+
+    /// Show the pictures at `height` (`None`: Blitz picks), carrying on from
+    /// here: the new manifest is a new source, which starts at its beginning
+    pub fn choose_quality(mut self, height: Option<u32>) {
+        if *self.quality.peek() == height {
+            return;
+        }
+        #[cfg(feature = "native")]
+        {
+            let position = self.state.peek().position;
+            self.pending_seek.set(Some(position));
+        }
+        self.quality.set(height);
+        self.toggle_options();
     }
 
     /// The position now, to save when playback stops or the page goes
@@ -286,6 +316,19 @@ pub(crate) fn playable_source(session: &PlaybackSession) -> Option<PlaybackSourc
         .cloned()
 }
 
+/// The heights `source`'s streamable H.264 tracks come in, tallest first
+pub(crate) fn picture_heights(source: &PlaybackSource) -> Vec<u32> {
+    let mut heights: Vec<u32> = source
+        .tracks
+        .iter()
+        .filter(|track| track.kind == PlaybackTrackKind::Video && dash_ready(track, "avc1"))
+        .filter_map(|track| track.height)
+        .collect();
+    heights.sort_unstable_by(|a, b| b.cmp(a));
+    heights.dedup();
+    heights
+}
+
 /// A track Blitz can stream: an MP4 of `codec` with its index's place known
 fn dash_ready(track: &PlaybackTrack, codec: &str) -> bool {
     track.request_headers.is_empty()
@@ -298,7 +341,12 @@ fn dash_ready(track: &PlaybackTrack, codec: &str) -> bool {
 /// tracks a DASH manifest of the H.264 and AAC ones as a `data:` URL, from
 /// which Blitz picks what the device can show. Audio only leaves the pictures
 /// out; the sound is the preferred language's, else the default track's.
-pub(crate) fn native_src(source: &PlaybackSource, audio_only: bool, language: &str) -> String {
+pub(crate) fn native_src(
+    source: &PlaybackSource,
+    audio_only: bool,
+    language: &str,
+    height: Option<u32>,
+) -> String {
     if source.tracks.is_empty() {
         return source.url.clone();
     }
@@ -328,9 +376,24 @@ pub(crate) fn native_src(source: &PlaybackSource, audio_only: bool, language: &s
         Some(language) => speaks(language)(track),
         None => true,
     });
-    let pictures = source.tracks.iter().filter(|track| {
-        !audio_only && track.kind == PlaybackTrackKind::Video && dash_ready(track, "avc1")
-    });
+    let pictures: Vec<&PlaybackTrack> = source
+        .tracks
+        .iter()
+        .filter(|track| {
+            !audio_only && track.kind == PlaybackTrackKind::Video && dash_ready(track, "avc1")
+        })
+        .collect();
+    // A chosen height this video lacks leaves the choice to Blitz
+    let at_height: Vec<&PlaybackTrack> = pictures
+        .iter()
+        .copied()
+        .filter(|track| height.is_some() && track.height == height)
+        .collect();
+    let pictures = if at_height.is_empty() {
+        pictures
+    } else {
+        at_height
+    };
     let duration_ms = source
         .tracks
         .iter()
@@ -343,7 +406,7 @@ pub(crate) fn native_src(source: &PlaybackSource, audio_only: bool, language: &s
         duration_ms % 1000
     );
     for (kind, tracks) in [
-        ("video", pictures.collect::<Vec<_>>()),
+        ("video", pictures),
         ("audio", sound.copied().collect::<Vec<_>>()),
     ] {
         if tracks.is_empty() {
@@ -689,7 +752,7 @@ mod tests {
 
     #[test]
     fn adaptive_tracks_become_a_manifest_in_the_chosen_language() {
-        let mpd = manifest(&native_src(&adaptive(), false, "fr"));
+        let mpd = manifest(&native_src(&adaptive(), false, "fr", None));
         assert!(
             mpd.contains("mediaPresentationDuration=\"PT635.500S\""),
             "{mpd}"
@@ -703,13 +766,13 @@ mod tests {
         assert!(mpd.contains("?a=1&amp;b=2</BaseURL>"));
 
         // No preference held by any track: the default one; audio only: no pictures
-        let mpd = manifest(&native_src(&adaptive(), true, "de"));
+        let mpd = manifest(&native_src(&adaptive(), true, "de", None));
         assert_eq!(mpd.matches("<Representation").count(), 1, "{mpd}");
         assert!(mpd.contains("mp4a.40.2") && !mpd.contains("avc1"));
         assert!(!mpd.contains("contentType=\"video\""));
 
         let progressive = source(PlaybackProtocol::Progressive, "video/mp4; codecs=\"avc1\"");
-        assert_eq!(native_src(&progressive, false, ""), progressive.url);
+        assert_eq!(native_src(&progressive, false, "", None), progressive.url);
     }
 
     #[test]

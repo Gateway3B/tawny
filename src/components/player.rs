@@ -785,6 +785,26 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
         }
     });
 
+    // The heights the native player's quality menu offers, from the session
+    // it plays. Nothing to offer elsewhere: the page script lists qualities.
+    let mut native_heights = native_media.heights;
+    use_effect(move || {
+        if !NativeMedia::active() {
+            return;
+        }
+        let heights = playback_resource
+            .read()
+            .as_ref()
+            .and_then(|value| value.as_ref())
+            .and_then(|(_, result)| result.as_ref().ok())
+            .and_then(native_media::playable_source)
+            .map(|source| native_media::picture_heights(&source))
+            .unwrap_or_default();
+        if *native_heights.peek() != heights {
+            native_heights.set(heights);
+        }
+    });
+
     // Resolve whatever is up next while this one plays, so moving on - by
     // autoplay, a swipe, or the next button - finds its session already on the
     // server instead of waiting several seconds for it. Held back until this
@@ -1218,7 +1238,12 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
         .as_ref()
         .filter(|_| NativeMedia::active())
         .map(|source| {
-            native_media::native_src(source, video.audio_only, &preferred_audio_language)
+            native_media::native_src(
+                source,
+                video.audio_only,
+                &preferred_audio_language,
+                (native_media.quality)(),
+            )
         });
     let native_progress_id = video.id.clone();
     let native_pause_id = video.id.clone();
@@ -1298,7 +1323,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                             }
                         },
                         onloadedmetadata: move |_| {
-                            let _ = native_media.refresh();
+                            let _ = native_media.loaded();
                             native_media.set_rate(current_speed);
                             set_player_speed(current_speed);
                         },

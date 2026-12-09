@@ -65,6 +65,8 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
     // never changes from its default, so these render the markup the page
     // script expects and then never touch what the script changed.
     let native = *native_media.state.read();
+    let native_heights = native_media.heights.read().clone();
+    let chosen_quality = *native_media.quality.read();
     let root_class = native_controls_class(&native);
     let position_label = time_label(native.position);
     let duration_label = time_label(native.duration.unwrap_or(0.0));
@@ -269,7 +271,22 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                 div { class: "player-options-section",
                     strong { "Quality" }
                     div { class: "player-option-grid", "data-player-quality-options": "",
-                        button { r#type: "button", class: "player-option-button selected", "Auto" }
+                        // The page script fills this in elsewhere; on Dioxus
+                        // Native the heights come from the session
+                        button {
+                            r#type: "button",
+                            class: if chosen_quality.is_none() { "player-option-button selected" } else { "player-option-button" },
+                            onclick: move |_| native_media.choose_quality(None),
+                            "Auto"
+                        }
+                        for height in native_heights {
+                            button {
+                                r#type: "button",
+                                class: if chosen_quality == Some(height) { "player-option-button selected" } else { "player-option-button" },
+                                onclick: move |_| native_media.choose_quality(Some(height)),
+                                "{height}p"
+                            }
+                        }
                     }
                 }
             }
