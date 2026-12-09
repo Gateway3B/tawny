@@ -163,8 +163,16 @@ fn ScrollMemory(path: String) -> Element {
     // An effect, not a hook: the server renders this too, and has no page to
     // scroll. It reads no signal, so it runs once, which is the arrival.
     use_effect(move || {
-        let path = serde_json::to_string(&path).unwrap_or_default();
-        document::eval(&SCROLL_MEMORY_JS.replace("__PATH__", &path));
+        // Dioxus Native runs no script: the same, in Rust
+        #[cfg(feature = "native")]
+        {
+            spawn(crate::native_page::scroll_memory::arrive(path.clone()));
+        }
+        #[cfg(not(feature = "native"))]
+        {
+            let path = serde_json::to_string(&path).unwrap_or_default();
+            document::eval(&SCROLL_MEMORY_JS.replace("__PATH__", &path));
+        }
     });
 
     rsx! {}
@@ -173,6 +181,7 @@ fn ScrollMemory(path: String) -> Element {
 /// Tab roots keep their place when switched to; everything else keeps it only
 /// when it is returned to. The watch page is never restored: opening a video
 /// starts it at the top, and the details reset it there on purpose.
+#[cfg(not(feature = "native"))]
 const SCROLL_MEMORY_JS: &str = include_str!("../../assets/tawny_scroll_memory.js");
 
 /// The app icon's black owl, white eyes and all, on either theme. Drawn
