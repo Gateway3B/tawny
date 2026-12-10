@@ -1,7 +1,7 @@
 // Times Tawny from a cold launch to the first feed card on screen, for the
 // release-to-feed comparisons (docs/android-performance.md).
 //
-//   node scripts/measure-cold-start.mjs <label> [--runs 5]
+//   node scripts/measure-cold-start.mjs <label> [--runs 5] [--serial S] [--package P]
 //
 // Each run stops the app, starts it with `am start`, and polls the page over
 // the WebView's DevTools socket until a feed card exists. The polling costs
@@ -15,9 +15,12 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
 const label = args[0];
-const runs = Number(args.includes("--runs") ? args[args.indexOf("--runs") + 1] : 5);
-const pkg = "net.gateway3.tawny";
-const adb = (...rest) => execFileSync("adb", rest, { encoding: "utf8" }).trim();
+const option = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
+const runs = Number(option("--runs", "5"));
+const pkg = option("--package", "net.gateway3.tawny");
+const serial = option("--serial", null);
+const adb = (...rest) =>
+  execFileSync("adb", [...(serial ? ["-s", serial] : []), ...rest], { encoding: "utf8" }).trim();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function cardsShown() {

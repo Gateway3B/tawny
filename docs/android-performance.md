@@ -150,6 +150,96 @@ swipe in the page at once (g3-ui's swipe script), not to move the renderer.
 - Release Android builds have WebView debugging off; measuring one needs a
   local, never-shipped change that calls `with_devtools(true)` in release.
 
+## December 10, 2026: wasm in the WebView again, on a real device
+
+The November numbers came from an x86 emulator on a fast PC. The question came
+back with the Blitz work parked: on real, slower hardware, does running the
+web build's wasm inside the WebView beat the native build's bridge? This pass
+did not rebuild hosted mode. It measured the same release web build, served
+from the PC, against the native build on the same server.
+
+### Setup
+
+- **Device:** Galaxy Tab A 10.1 (SM-T510, 2019), Android 11, 32-bit
+  (armeabi-v7a), WebView 158, 60 Hz. The OnePlus phone was not available.
+- **Native:** the release Android build (`--release`, thin LTO,
+  `opt-level = 3`), `SERVER_URL=http://127.0.0.1:8085`, id
+  `net.gateway3.tawnymeasure`.
+- **Wasm:** a minimal Dioxus mobile shell (`net.gateway3.tawnywasm`) whose
+  WebView loads `http://127.0.0.1:8085/`: the release web build and its server
+  on the PC, reached over `adb reverse`. Measured twice: the shipped
+  `wasm-release` profile (`opt-level = "z"`, 3.3 MB wasm) and the same at
+  `opt-level = 3` (6.3 MB).
+- The same account and feed in both, release builds with WebView debugging
+  turned on by a local, never-committed fork change. 14 runs per interaction
+  per wasm build and 21 for native, alternating builds in rounds of 7, with
+  `scripts/measure-android.mjs --offset-y 36 --settle-scale 2`.
+
+### What it measured
+
+Medians; "result" is from the finger lifting to the first frame showing the
+effect. "Longest handler" is the longest pointer event handler on the page's
+thread (for native, the synchronous call into Rust; for wasm, Rust itself).
+
+| Interaction | Native | Wasm (`z`) | Wasm (`3`) |
+| --- | --- | --- | --- |
+| Swipe a card → Play next: result | 364 ms (p90 597) | 15 ms | 14 ms |
+| — longest handler, longest frame | 100 ms, 233 ms | 581 ms, 749 ms | 537 ms, 699 ms |
+| Tap ⋮ → actions sheet | 390 ms | 398 ms | 393 ms |
+| — longest handler, longest frame | 15 ms, 148 ms | 312 ms, 333 ms | 307 ms, 333 ms |
+| Tap a card → player | 542 ms | 929 ms | 908 ms |
+| — longest handler, longest frame | 21 ms, 217 ms | 352 ms, 899 ms | 348 ms, 880 ms |
+| Tap the Subscriptions tab | 506 ms | 558 ms | 554 ms |
+| — longest handler, longest frame | 15 ms, 383 ms | 337 ms, 532 ms | 335 ms, 534 ms |
+| Fling the feed: dropped frames | 30 | 14 | 15 |
+| Cold start to first feed card | 2.55 s | 3.4 s | 3.55 s |
+
+Raw runs: `test-results/android-perf/taba-*.json` (not committed).
+
+### Reading it
+
+- **On this device the wasm build is not faster at anything that runs Rust.**
+  The sheet and the tab land at the same time as native; the player is 0.4 s
+  later. The time moved from the bridge into the page: Rust's handlers run
+  300–580 ms on the page's thread, so the page freezes for that long instead
+  of waiting on IPC with its compositor free.
+- **The swipe's 15 ms is the page's own confirmation**, drawn before the
+  handler runs; the page then freezes for ~0.7 s. In the native build the
+  first sign of the swipe arrived 364 ms after release; why its in-page
+  confirmation waits there is worth checking, since nothing about it needs
+  Rust.
+- **Compiling for speed did not help** (5–10%), so the handler cost is not raw
+  CPU in Rust. Most likely it is the work every DOM edit does crossing from
+  wasm into JavaScript, on a slow 32-bit CPU.
+- **Scrolling dropped half the frames in wasm** (14 vs 30). Neither build runs
+  Rust during a fling, so this points at the native build's edit traffic over
+  its WebSocket competing with the scroll, worth a look on its own.
+- **Cold start is ~0.9 s slower**, partly from loading over USB from the PC; a
+  wasm served from the device would close some of that, not all (it still
+  compiles 3–6 MB).
+- November's emulator showed wasm 30–60 ms ahead on Rust-backed results. On a
+  real low-end device that lead is gone. This pass has no flagship-phone
+  numbers; the OnePlus would show whether a fast CPU brings it back.
+
+### Recommendation
+
+Do not build wasm-in-the-WebView for Tawny on this evidence. Keep the native
+build, and take the responsiveness wins in the page: confirm gestures in
+g3-ui's scripts at once, without a round trip, and look at why the native build
+drops twice the frames while flinging the feed. Re-run on the OnePlus before
+deciding for fast phones only.
+
+### Notes for the next run
+
+- `--offset-y` is the status bar's height in device pixels when the app does
+  not draw edge to edge (36 on the Tab A); without it touches land on the
+  element above. `--settle-scale` lengthens the waits on a slow device.
+- The script returns to the feed through its tab: in the measuring build the
+  Back key closed sheets but did not leave the Queue page. Not checked in a
+  normal build.
+- Bring the app under test to the front first (`am start -n
+  <package>/dev.dioxus.main.MainActivity`); touches go to whatever is in front.
+
 ## Open native issues
 
 Seen on the native Android build during the November 2026 measurements.

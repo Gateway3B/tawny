@@ -2,6 +2,14 @@
 // comparing builds or checking a change (docs/android-performance.md).
 //
 //   node scripts/measure-android.mjs <label> [--runs 5] [--record] [--serial emulator-5554]
+//     [--package net.gateway3.tawny] [--offset-y 36] [--settle-scale 3]
+//
+// --offset-y is where the page starts on the screen, in device pixels: 0 when
+// the app draws edge to edge, the status bar's height when it does not (36 on
+// the Galaxy Tab A). Touches are aimed from the page's own coordinates, so a
+// wrong offset lands them on the wrong element. --settle-scale lengthens the
+// wait after each touch, for a slow device whose result would otherwise land
+// after the run has ended and read as null.
 //
 // The app must be running and showing the feed, with WebView debugging on
 // (a debug build; release builds turn WebView debugging off).
@@ -29,7 +37,7 @@ const args = process.argv.slice(2);
 const label = args[0];
 if (!label || label.startsWith("--")) {
   console.error(
-    "usage: node scripts/measure-android.mjs <label> [--runs N] [--record] [--serial S] [--only name]",
+    "usage: node scripts/measure-android.mjs <label> [--runs N] [--record] [--serial S] [--package P] [--offset-y PX] [--settle-scale K] [--only name]",
   );
   process.exit(2);
 }
@@ -39,11 +47,22 @@ const record = args.includes("--record");
 const serial = option("--serial", null);
 const only = option("--only", null);
 const pkg = option("--package", "net.gateway3.tawny");
+const offsetY = Number(option("--offset-y", "0"));
+const settleScale = Number(option("--settle-scale", "1"));
 const out = join(root, "test-results", "android-perf");
 mkdirSync(out, { recursive: true });
 
 const adbArgs = serial ? ["-s", serial] : [];
 const adb = (...rest) => execFileSync("adb", [...adbArgs, ...rest], { encoding: "utf8" }).trim();
+// `input tap x y` and `input swipe x1 y1 x2 y2 ms`, moved down to where the
+// page is on the screen.
+const input = (verb, ...rest) =>
+  adb(
+    "shell",
+    "input",
+    verb,
+    ...rest.map((v, i) => String(i % 2 === 1 && i < 4 ? Number(v) + offsetY : v)),
+  );
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // --- DevTools ----------------------------------------------------------------
@@ -167,7 +186,7 @@ const center = (box) => [
   Math.round((box.x + box.w / 2) * box.dpr),
   Math.round((box.y + box.h / 2) * box.dpr),
 ];
-const tap = (box) => adb("shell", "input", "tap", ...center(box).map(String));
+const tap = (box) => input("tap", ...center(box));
 
 // Closes the player if a session left one open (both builds restore the last
 // video at launch), so every build starts from the same feed.
@@ -211,7 +230,11 @@ async function clearQueue(page) {
     tap(clear);
     await sleep(800);
   }
-  adb("shell", "input", "keyevent", "KEYCODE_BACK");
+  // Back to the feed through its tab: a build without the back-button plugin
+  // ignores the Back key on a page.
+  const feed = await page.evaluate(locate('button[aria-label="Feed"]'));
+  if (feed) tap(feed);
+  else adb("shell", "input", "keyevent", "KEYCODE_BACK");
   await sleep(1500);
 }
 
@@ -413,8 +436,8 @@ for (const scenario of SCENARIOS) {
     if (recording) await sleep(800);
     await page.evaluate(arm(scenario.predicate()));
     const [verb, ...rest] = scenario.gesture(box);
-    adb("shell", "input", verb, ...rest.map(String));
-    await sleep(scenario.settle);
+    input(verb, ...rest);
+    await sleep(scenario.settle * settleScale);
     const raw = await page.evaluate(COLLECT);
     if (recording) {
       await recording.stop();
