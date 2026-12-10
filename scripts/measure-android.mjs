@@ -2,14 +2,15 @@
 // comparing builds or checking a change (docs/android-performance.md).
 //
 //   node scripts/measure-android.mjs <label> [--runs 5] [--record] [--serial emulator-5554]
-//     [--package net.gateway3.tawny] [--offset-y 36] [--settle-scale 3]
+//     [--package net.gateway3.tawny] [--offset-y 36] [--settle-scale 3] [--hz 120]
 //
 // --offset-y is where the page starts on the screen, in device pixels: 0 when
 // the app draws edge to edge, the status bar's height when it does not (36 on
 // the Galaxy Tab A). Touches are aimed from the page's own coordinates, so a
 // wrong offset lands them on the wrong element. --settle-scale lengthens the
 // wait after each touch, for a slow device whose result would otherwise land
-// after the run has ended and read as null.
+// after the run has ended and read as null. --hz is the display's refresh
+// rate, which sets how long a frame is when counting dropped ones.
 //
 // The app must be running and showing the feed, with WebView debugging on
 // (a debug build; release builds turn WebView debugging off).
@@ -37,7 +38,7 @@ const args = process.argv.slice(2);
 const label = args[0];
 if (!label || label.startsWith("--")) {
   console.error(
-    "usage: node scripts/measure-android.mjs <label> [--runs N] [--record] [--serial S] [--package P] [--offset-y PX] [--settle-scale K] [--only name]",
+    "usage: node scripts/measure-android.mjs <label> [--runs N] [--record] [--serial S] [--package P] [--offset-y PX] [--settle-scale K] [--hz N] [--only name]",
   );
   process.exit(2);
 }
@@ -49,6 +50,7 @@ const only = option("--only", null);
 const pkg = option("--package", "net.gateway3.tawny");
 const offsetY = Number(option("--offset-y", "0"));
 const settleScale = Number(option("--settle-scale", "1"));
+const vsyncMs = 1000 / Number(option("--hz", "60"));
 const out = join(root, "test-results", "android-perf");
 mkdirSync(out, { recursive: true });
 
@@ -170,6 +172,14 @@ const locate = (selector, index = 0) => `(() => {
   return { x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio };
 })()`;
 
+// The first of a selector's elements that has a box on screen, or null.
+const locateShown = (selector) => `(() => {
+  const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getBoundingClientRect().height > 0);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio };
+})()`;
+
 const visible = (selector) => `() => {
   const el = document.querySelector(${JSON.stringify(selector)});
   if (!el) return false;
@@ -204,7 +214,13 @@ async function closePlayer(page) {
         `!!document.querySelector(".persistent-player.expanded")`,
       );
       if (!expanded) return;
-      adb("shell", "input", "keyevent", "KEYCODE_BACK");
+      // Its own Back button: a build without the back-button plugin ignores
+      // the Back key.
+      const back = await page.evaluate(
+        locateShown('.persistent-player.expanded button[aria-label="Back"]'),
+      );
+      if (back) tap(back);
+      else adb("shell", "input", "keyevent", "KEYCODE_BACK");
       await sleep(1200);
       continue;
     }
@@ -230,10 +246,13 @@ async function clearQueue(page) {
     tap(clear);
     await sleep(800);
   }
-  // Back to the feed through its tab: a build without the back-button plugin
-  // ignores the Back key on a page.
-  const feed = await page.evaluate(locate('button[aria-label="Feed"]'));
-  if (feed) tap(feed);
+  // Back to the feed with the page's own Back button, or the Feed tab where a
+  // wide layout shows one: a build without the back-button plugin ignores the
+  // Back key on a page.
+  const back =
+    (await page.evaluate(locateShown('button[aria-label="Back"]'))) ??
+    (await page.evaluate(locateShown('button[aria-label="Feed"]')));
+  if (back) tap(back);
   else adb("shell", "input", "keyevent", "KEYCODE_BACK");
   await sleep(1500);
 }
@@ -353,7 +372,7 @@ function summarize(raw) {
       ? sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))]
       : null;
   // A frame is dropped for every whole vsync (16.7 ms at 60 Hz) a gap skips.
-  const dropped = gaps.reduce((sum, gap) => sum + Math.max(0, Math.round(gap / 16.67) - 1), 0);
+  const dropped = gaps.reduce((sum, gap) => sum + Math.max(0, Math.round(gap / vsyncMs) - 1), 0);
   const pointerEvents = raw.events.filter((e) => /^pointer|^click|^touch/.test(e.name));
   return {
     releaseToResultMs: up != null && raw.result != null ? round(raw.result - up) : null,
