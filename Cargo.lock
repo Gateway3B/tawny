@@ -3463,7 +3463,7 @@ dependencies = [
 [[package]]
 name = "g3-native-plugins"
 version = "0.4.5"
-source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#8156329ad0b0cab01c8920b65e2a2179f89760de"
+source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#3f6f042fa021c8cf0a7b2e3db0bab698e393be85"
 dependencies = [
  "arboard",
  "cfg-if",
@@ -9543,7 +9543,7 @@ checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
 
 [[package]]
 name = "tawny"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "anyhow",
  "argon2",
