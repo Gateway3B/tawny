@@ -1,10 +1,9 @@
 //! Hosted mode (experimental): the web build runs in the WebView and this process is its
 //! host (the Dioxus fork's `G3-WASM-WEBVIEW.md`). Built only with `dx build --android
-//! --hosted`; the plain mobile build is unchanged.
+//! --hosted` or `--ios --hosted`; the plain mobile build is unchanged.
 //!
-//! The host serves the page, proxies the backend, and runs the page's plugin calls. Phone-side
-//! resolving, export, the library move and the updater still need their host routes, so those
-//! features do not work in this mode yet.
+//! The host serves the page, proxies the backend, and runs the page's plugin calls and
+//! Tawny's own routes. On iOS, as in its native build, there is no on-phone resolving or export.
 
 /// Whether this launch runs hosted: the "Run in the WebView" setting (`tawny.hosted` in the
 /// key-value store), so one APK runs either way.
@@ -46,7 +45,7 @@ pub fn launch() -> ! {
         .with_startup_value("backend", serde_json::Value::String(backend));
     // The page's plugin calls (Back, the media session, dark mode, links the
     // app was opened with) run here, on the native plugins.
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     let config = config
         .with_routes(g3_native_plugins::hosted::router().merge(routes::router()))
         .with_startup_fn("plugins", g3_native_plugins::hosted::startup)
@@ -56,9 +55,10 @@ pub fn launch() -> ! {
 
 /// Tawny's host routes, under `/__tawny/`: what the hosted page cannot do
 /// itself. Each takes JSON and answers `{"ok": ..}` or `{"error": ".."}`
-/// (`hosted_page::call`).
-#[cfg(target_os = "android")]
+/// (`hosted_page::call`). On-phone resolving and export are Android's alone.
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod routes {
+    #[cfg(target_os = "android")]
     use std::{
         collections::HashMap,
         sync::{
@@ -75,10 +75,13 @@ mod routes {
     use serde_json::{Value, json};
 
     pub fn router() -> Router {
-        Router::new()
+        let router = Router::new();
+        #[cfg(target_os = "android")]
+        let router = router
             .route("/__tawny/resolve", post(resolve))
             .route("/__tawny/export/begin", post(export_begin))
-            .route("/__tawny/export/finish", post(export_finish))
+            .route("/__tawny/export/finish", post(export_finish));
+        router
             .route("/__tawny/store", post(store))
             .route("/__tawny/updater", get(updater).post(updater))
             .route("/__tawny/updater/act", post(updater_act))
@@ -92,29 +95,34 @@ mod routes {
         })
     }
 
+    #[cfg(target_os = "android")]
     #[derive(Deserialize)]
     struct Resolve {
         video_id: String,
         fresh: bool,
     }
 
+    #[cfg(target_os = "android")]
     /// On-phone resolving: yt-dlp in the app, streams through the local relay.
     async fn resolve(Json(request): Json<Resolve>) -> Json<Value> {
         answer(crate::local_streams::resolve(&request.video_id, request.fresh).await)
     }
 
+    #[cfg(target_os = "android")]
     #[derive(Deserialize)]
     struct ExportBegin {
         file_name: String,
         mime_type: String,
     }
 
+    #[cfg(target_os = "android")]
     #[derive(Deserialize)]
     struct ExportFinish {
         id: u64,
         keep: bool,
     }
 
+    #[cfg(target_os = "android")]
     /// Exports open in Downloads, by the id the page finishes them with.
     fn exports() -> &'static Mutex<HashMap<u64, crate::video_export::PendingExport>> {
         static EXPORTS: OnceLock<Mutex<HashMap<u64, crate::video_export::PendingExport>>> =
@@ -122,6 +130,7 @@ mod routes {
         EXPORTS.get_or_init(Default::default)
     }
 
+    #[cfg(target_os = "android")]
     async fn export_begin(Json(request): Json<ExportBegin>) -> Json<Value> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let mime_type = if request.mime_type == "audio/mp4" {
@@ -144,6 +153,7 @@ mod routes {
         )
     }
 
+    #[cfg(target_os = "android")]
     async fn export_finish(Json(request): Json<ExportFinish>) -> Json<Value> {
         let export = exports()
             .lock()

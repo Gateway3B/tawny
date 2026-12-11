@@ -303,8 +303,7 @@ pub fn SettingsPage() -> Element {
                                     }
                                 },
                             }
-                            // A constant per build, so server and client render alike.
-                            if crate::playback_resolver::DEVICE_RESOLVE_AVAILABLE {
+                            if crate::playback_resolver::device_resolve_available() {
                                 Item {
                                     wrap: true,
                                     start: rsx! { Smartphone { size: 19 } },

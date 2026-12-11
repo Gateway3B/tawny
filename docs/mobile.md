@@ -118,6 +118,14 @@ TAWNY_HOSTED_DEFAULT=on SERVER_URL=http://127.0.0.1:8085 \
   dx serve --android --hosted --device emulator-5554
 # An installable build with the page bundled:
 TAWNY_HOSTED_DEFAULT=on dx build --android --hosted --release
+
+# iOS simulator (macOS), the same two ways:
+TAWNY_HOSTED_DEFAULT=on SERVER_URL=http://127.0.0.1:8085 \
+  dx serve --ios --hosted
+TAWNY_HOSTED_DEFAULT=on dx build --ios --hosted --release
+# An iPhone loads the page from this Mac over the local network:
+TAWNY_HOSTED_DEFAULT=on SERVER_URL=http://<this Mac's address>:8085 \
+  dx serve --ios --hosted --device <name> --addr 0.0.0.0
 ```
 
 - Under `dx serve`, RSX edits hot-reload on the device and a Rust edit
@@ -128,3 +136,9 @@ TAWNY_HOSTED_DEFAULT=on dx build --android --hosted --release
   the device must reach (`adb reverse tcp:8085 tcp:8085` for one on this
   machine).
 - Pass `--device` when more than one device is attached.
+- On iOS the simulator shares this Mac's network, so `127.0.0.1` reaches a
+  backend here. An iPhone needs the devserver on the network (`--addr
+  0.0.0.0`; dx refuses otherwise) and a backend it can reach. iOS has no
+  on-phone resolving and no export into Downloads, as in the native iOS
+  build, so Settings does not offer the first and export saves the file the
+  way the browser does.

@@ -64,6 +64,12 @@ pub async fn resolve_streaming_session(
 }
 
 /// Whether this build can resolve playback on the device at all, which is
-/// what decides whether Settings offers it.
-pub const DEVICE_RESOLVE_AVAILABLE: bool =
-    cfg!(any(target_os = "android", feature = "hosted-page"));
+/// what decides whether Settings offers it. A constant per build, so server
+/// and client render alike; a hosted page, which no server renders, asks
+/// whether its host is Android's.
+pub fn device_resolve_available() -> bool {
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    return crate::hosted_page::host_is_android();
+    #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
+    cfg!(target_os = "android")
+}

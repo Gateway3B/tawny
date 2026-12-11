@@ -475,7 +475,13 @@ pub async fn export_download(entry: &DownloadEntry) -> Result<String, String> {
     }
 
     // The hosted page's host opens the file in Downloads; the page writes it
-    // to the same upload address the native build's page does.
+    // to the same upload address the native build's page does. An iPhone's
+    // host has no Downloads: the page saves it as the native iOS build does.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    if !crate::hosted_page::host_is_android() {
+        return save_in_browser(&video_id, &file_name, mime_type).await;
+    }
+
     #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
     {
         #[derive(serde::Deserialize)]
@@ -509,17 +515,26 @@ pub async fn export_download(entry: &DownloadEntry) -> Result<String, String> {
         target_os = "android",
         all(feature = "hosted-page", target_arch = "wasm32")
     )))]
+    save_in_browser(&video_id, &file_name, mime_type).await
+}
+
+/// Saves an export the way a browser saves a file, where there is no
+/// Downloads folder to open it in. `video_id` is already JSON.
+#[cfg(not(target_os = "android"))]
+async fn save_in_browser(
+    video_id: &str,
+    file_name: &str,
+    mime_type: &str,
+) -> Result<String, String> {
+    let name = serde_json::to_string(file_name).map_err(|error| error.to_string())?;
+    let mime = serde_json::to_string(mime_type).map_err(|error| error.to_string())?;
+    match run_export(&format!(
+        "window.TawnyExport.saveInBrowser({video_id}, {name}, {mime})"
+    ))
+    .await
     {
-        let name = serde_json::to_string(&file_name).map_err(|error| error.to_string())?;
-        let mime = serde_json::to_string(mime_type).map_err(|error| error.to_string())?;
-        match run_export(&format!(
-            "window.TawnyExport.saveInBrowser({video_id}, {name}, {mime})"
-        ))
-        .await
-        {
-            Some(failure) => Err(failure),
-            None => Ok(format!("Saved {file_name}")),
-        }
+        Some(failure) => Err(failure),
+        None => Ok(format!("Saved {file_name}")),
     }
 }
 

@@ -40,6 +40,20 @@ pub async fn call<T: DeserializeOwned>(path: &str, body: &impl Serialize) -> Res
         .map_err(|error| format!("The app answered something unreadable: {error}"))
 }
 
+/// Whether the host is Android's, from `window.__g3host.platform`. On-phone
+/// resolving and export into Downloads are Android's alone; an iPhone's host
+/// has the native iOS build's features.
+pub fn host_is_android() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    Reflect::get(&window, &"__g3host".into())
+        .and_then(|host| Reflect::get(&host, &"platform".into()))
+        .ok()
+        .and_then(|platform| platform.as_string())
+        .is_some_and(|platform| platform == "android")
+}
+
 /// The host's snapshot of Tawny's stored values, created if missing.
 fn snapshot() -> Option<JsValue> {
     let window: JsValue = web_sys::window()?.into();
