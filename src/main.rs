@@ -24,6 +24,9 @@ mod health;
 #[cfg(feature = "hosted-host")]
 mod host;
 
+#[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+mod hosted_page;
+
 mod library_move;
 
 mod library_sync;

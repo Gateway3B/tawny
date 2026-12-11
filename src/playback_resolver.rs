@@ -43,11 +43,27 @@ pub async fn resolve_streaming_session(
         }
     }
 
-    #[cfg(not(target_os = "android"))]
+    // A hosted page asks its host, which resolves on the phone the same way.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    if from_device {
+        let request = serde_json::json!({ "video_id": video_id, "fresh": fresh });
+        match crate::hosted_page::call::<PlaybackSession>("/__tawny/resolve", &request).await {
+            Ok(session) => return Ok(session),
+            Err(error) => dioxus::logger::tracing::warn!(
+                "Resolving {video_id} on this device failed, asking the server: {error}"
+            ),
+        }
+    }
+
+    #[cfg(not(any(
+        target_os = "android",
+        all(feature = "hosted-page", target_arch = "wasm32")
+    )))]
     let _ = from_device;
     resolve_playback(video_id, prefer_sabr, fresh).await
 }
 
 /// Whether this build can resolve playback on the device at all, which is
 /// what decides whether Settings offers it.
-pub const DEVICE_RESOLVE_AVAILABLE: bool = cfg!(target_os = "android");
+pub const DEVICE_RESOLVE_AVAILABLE: bool =
+    cfg!(any(target_os = "android", feature = "hosted-page"));

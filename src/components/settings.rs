@@ -319,6 +319,10 @@ pub fn SettingsPage() -> Element {
                                     },
                                 }
                             }
+                            // A constant per build, as above.
+                            if HOSTED_SETTING_AVAILABLE {
+                                HostedModeItem {}
+                            }
                         }
                     }
 
@@ -605,6 +609,60 @@ fn SponsorCategoryRow(category: SponsorCategory) -> Element {
                         .collect::<Vec<_>>(),
                     onchange: move |action: SponsorAction| {
                         app_state.settings.write().sponsor_block.set_action(category, action);
+                    },
+                }
+            },
+        }
+    }
+}
+
+/// Whether this build can switch hosted mode (the web build inside the
+/// WebView, beside a native host): an app built with it, or its hosted page.
+const HOSTED_SETTING_AVAILABLE: bool = cfg!(any(feature = "hosted-host", feature = "hosted-page"));
+
+/// Run in the WebView (experimental), per device, from the next launch.
+#[component]
+fn HostedModeItem() -> Element {
+    let app_state = use_context::<AppState>();
+    // The hosted page is running hosted; the native build reads the setting.
+    let mut on = use_signal(|| cfg!(feature = "hosted-page"));
+    #[cfg(feature = "hosted-host")]
+    use_effect(move || on.set(crate::host::enabled()));
+
+    rsx! {
+        Item {
+            wrap: true,
+            start: rsx! { Smartphone { size: 19 } },
+            label: "Run in the WebView (experimental)",
+            description: "Run Tawny's web version inside the app, beside the phone's own features. Takes effect the next time Tawny starts.",
+            end: rsx! {
+                Toggle {
+                    checked: on,
+                    aria_label: "Run in the WebView",
+                    onchange: move |enabled: bool| {
+                        on.set(enabled);
+                        spawn(async move {
+                            #[cfg(feature = "hosted-host")]
+                            let saved = crate::host::set_enabled(enabled);
+                            #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+                            let saved = crate::hosted_page::call::<()>(
+                                "/__tawny/hosted",
+                                &serde_json::json!({ "on": enabled }),
+                            )
+                            .await;
+                            #[cfg(not(any(
+                                feature = "hosted-host",
+                                all(feature = "hosted-page", target_arch = "wasm32")
+                            )))]
+                            let saved: Result<(), String> = Ok(());
+                            match saved {
+                                Ok(()) => app_state.show_toast(
+                                    "Tawny will start this way next time",
+                                    Color::Success,
+                                ),
+                                Err(error) => app_state.show_toast(error, Color::Danger),
+                            }
+                        });
                     },
                 }
             },

@@ -58,9 +58,12 @@ const BACKEND_MODE_KEY: &str = "tawny.backend-mode";
 /// Whether this build can run its backend on the device (see
 /// `crate::device_backend`). The web cannot: a browser page cannot run a
 /// server, and YouTube does not answer a page's requests.
-pub const DEVICE_BACKEND_AVAILABLE: bool = cfg!(all(
-    not(feature = "server"),
-    any(feature = "desktop", feature = "mobile")
+pub const DEVICE_BACKEND_AVAILABLE: bool = cfg!(any(
+    all(
+        not(feature = "server"),
+        any(feature = "desktop", feature = "mobile")
+    ),
+    feature = "hosted-page"
 ));
 
 /// Trim a URL into the form the server functions want: an origin with no
@@ -90,6 +93,11 @@ pub fn normalize_backend_url(url: &str) -> Option<String> {
 
 /// The backend this client should talk to, stored value first.
 pub fn backend_url() -> String {
+    // A hosted page talks to its host, which proxies to the chosen backend;
+    // the address in use is the page's own.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    return page_origin().unwrap_or_default();
+    #[allow(unreachable_code, reason = "A hosted page has already returned.")]
     if uses_device_backend() {
         return device_backend_url().unwrap_or_default();
     }
@@ -110,10 +118,16 @@ pub fn uses_device_backend() -> bool {
 
 /// The device backend's address, starting it on first use.
 pub fn device_backend_url() -> Result<String, String> {
+    // The host runs the device backend; the page reaches it through the host.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    return page_origin().ok_or_else(|| "The app's address is unknown.".to_string());
     #[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
     return crate::device_backend::start();
 
-    #[cfg(not(all(not(feature = "server"), any(feature = "desktop", feature = "mobile"))))]
+    #[cfg(not(any(
+        all(not(feature = "server"), any(feature = "desktop", feature = "mobile")),
+        all(feature = "hosted-page", target_arch = "wasm32")
+    )))]
     Err("This version of Tawny cannot keep a library on the device.".into())
 }
 
@@ -190,6 +204,48 @@ pub fn set_backend_url(url: &str) -> Option<String> {
 ///
 /// Called from `main` before `dioxus::launch`, and again whenever the backend
 /// changes.
+/// The hosted page's write to the backend choice (`hosted_page::store`): kept
+/// here, the same as the native build keeps it, and answered with the backend
+/// the host's proxy should use now. Starts the device backend if that is the
+/// choice.
+#[cfg(all(feature = "hosted-host", target_os = "android"))]
+pub fn store_from_page(key: &str, value: &str) -> Result<String, String> {
+    if key != BACKEND_URL_KEY && key != BACKEND_MODE_KEY {
+        return Err(format!("The app does not keep {key}"));
+    }
+    store(key, value);
+    let url = backend_url();
+    if url.is_empty() {
+        return Err(match device_backend_url() {
+            Err(error) if uses_device_backend() => error,
+            _ => "No server is chosen.".to_string(),
+        });
+    }
+    install();
+    Ok(url)
+}
+
+/// The values the hosted page reads synchronously, as kept here.
+#[cfg(all(feature = "hosted-host", target_os = "android"))]
+pub fn snapshot_for_page() -> serde_json::Value {
+    let mut values = serde_json::Map::new();
+    for key in [BACKEND_URL_KEY, BACKEND_MODE_KEY] {
+        if let Some(value) = stored(key) {
+            values.insert(key.to_string(), serde_json::Value::String(value));
+        }
+    }
+    // Nothing saved: the server in use is the compiled-in default, which is
+    // what the native build's address field shows too.
+    let default = default_backend_url();
+    if !values.contains_key(BACKEND_URL_KEY) && !default.is_empty() {
+        values.insert(
+            BACKEND_URL_KEY.to_string(),
+            serde_json::Value::String(default),
+        );
+    }
+    serde_json::Value::Object(values)
+}
+
 pub fn install() {
     // Leaked deliberately: `set_server_url` takes `&'static str`. One small
     // leak per launch or change of backend.
@@ -201,7 +257,11 @@ pub fn install() {
 // Per-platform stores
 // ---------------------------------------------------------------------------
 
-#[cfg(all(not(feature = "server"), target_arch = "wasm32"))]
+#[cfg(all(
+    not(feature = "server"),
+    not(feature = "hosted-page"),
+    target_arch = "wasm32"
+))]
 fn local_storage() -> Option<web_sys::Storage> {
     // Every one of these is `None` in a private window with site data blocked,
     // which is a normal state and not an error: the app then behaves like a
@@ -209,16 +269,35 @@ fn local_storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
 
-#[cfg(all(not(feature = "server"), target_arch = "wasm32"))]
+#[cfg(all(
+    not(feature = "server"),
+    not(feature = "hosted-page"),
+    target_arch = "wasm32"
+))]
 fn stored(key: &str) -> Option<String> {
     local_storage()?.get_item(key).ok()?
 }
 
-#[cfg(all(not(feature = "server"), target_arch = "wasm32"))]
+#[cfg(all(
+    not(feature = "server"),
+    not(feature = "hosted-page"),
+    target_arch = "wasm32"
+))]
 fn store(key: &str, value: &str) {
     if let Some(storage) = local_storage() {
         let _ = storage.set_item(key, value);
     }
+}
+
+/// The hosted page's choice lives in the host, which proxies to it.
+#[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+fn stored(key: &str) -> Option<String> {
+    crate::hosted_page::stored(key)
+}
+
+#[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+fn store(key: &str, value: &str) {
+    crate::hosted_page::store(key, value);
 }
 
 /// Android keeps them in the platform key-value store.

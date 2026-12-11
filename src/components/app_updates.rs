@@ -4,20 +4,130 @@
 //! empty card, so a server render and the page it hydrates still match, and
 //! a native build with no release (iOS, macOS, Linux) renders nothing either.
 
-#[cfg(not(any(feature = "desktop", feature = "mobile")))]
+#[cfg(not(any(
+    feature = "desktop",
+    feature = "mobile",
+    all(feature = "hosted-page", target_arch = "wasm32")
+)))]
 use dioxus::prelude::*;
 
-#[cfg(not(any(feature = "desktop", feature = "mobile")))]
+#[cfg(not(any(
+    feature = "desktop",
+    feature = "mobile",
+    all(feature = "hosted-page", target_arch = "wasm32")
+)))]
 #[component]
 pub fn AppUpdatesCard() -> Element {
     rsx! {}
+}
+
+#[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+pub use hosted::AppUpdatesCard;
+
+/// The hosted page's card: the app's updater lives in the host, which says
+/// what to show (the native card's words) and does what the button asks.
+#[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+mod hosted {
+    use crate::{hosted_page, state::AppState};
+    use dioxus::prelude::*;
+    use dioxus_icons::lucide::{Download, RefreshCw};
+    use g3_ui::{
+        Button, ButtonFill, ButtonSize, Card, Color, Item, List, ListVariant, Space, Stack, Text,
+        TextVariant,
+    };
+    use serde::Deserialize;
+
+    #[derive(Clone, Debug, Deserialize, PartialEq)]
+    struct View {
+        version: String,
+        description: String,
+        action: Option<Action>,
+    }
+
+    #[derive(Clone, Debug, Deserialize, PartialEq)]
+    struct Action {
+        kind: String,
+        label: String,
+    }
+
+    async fn look() -> Option<View> {
+        hosted_page::call::<Option<View>>("/__tawny/updater", &())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    #[component]
+    pub fn AppUpdatesCard() -> Element {
+        let app_state = use_context::<AppState>();
+        let mut view = use_signal(|| None::<View>);
+
+        // Read while the card is open, as the native card reads its updater.
+        use_future(move || async move {
+            loop {
+                let next = look().await;
+                if *view.peek() != next {
+                    view.set(next);
+                }
+                let mut tick = document::eval(
+                    "await new Promise((resolve) => setTimeout(resolve, 500)); dioxus.send(true);",
+                );
+                if tick.recv::<bool>().await.is_err() {
+                    return;
+                }
+            }
+        });
+
+        let Some(current) = view() else {
+            return rsx! {};
+        };
+
+        rsx! {
+            Card { title: "App updates",
+                Stack { gap: Space::Md,
+                    List { variant: ListVariant::Filled,
+                        Item {
+                            wrap: true,
+                            start: rsx! { RefreshCw { size: 18 } },
+                            label: "Tawny {current.version}",
+                            description: "{current.description}",
+                        }
+                    }
+                    if let Some(action) = current.action {
+                        Stack { horizontal: true, gap: Space::Sm,
+                            Button {
+                                fill: if action.kind == "Check" { ButtonFill::Outline } else { ButtonFill::Solid },
+                                color: if action.kind == "Check" { Color::Neutral } else { Color::Accent },
+                                size: ButtonSize::Sm,
+                                start: rsx! { Download { size: 16 } },
+                                onclick: move |_| {
+                                    let kind = action.kind.clone();
+                                    spawn(async move {
+                                        let request = serde_json::json!({ "kind": kind });
+                                        match hosted_page::call::<()>("/__tawny/updater/act", &request).await {
+                                            Ok(()) => view.set(look().await),
+                                            Err(error) => app_state.show_toast(error, Color::Danger),
+                                        }
+                                    });
+                                },
+                                "{action.label}"
+                            }
+                        }
+                    }
+                    Text { variant: TextVariant::Caption,
+                        "Releases come from github.com/Gateway3B/tawny and are checked against Tawny's signing key before they install."
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(any(feature = "desktop", feature = "mobile"))]
 pub use native::AppUpdatesCard;
 
 #[cfg(any(feature = "desktop", feature = "mobile"))]
-mod native {
+pub(crate) mod native {
     use crate::{state::AppState, updater};
     use dioxus::prelude::*;
     use dioxus_icons::lucide::{Download, RefreshCw};
@@ -110,7 +220,7 @@ mod native {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-    enum Action {
+    pub(crate) enum Action {
         Check,
         Download,
         Install,
@@ -118,7 +228,7 @@ mod native {
     }
 
     impl Action {
-        fn label(self) -> &'static str {
+        pub(crate) fn label(self) -> &'static str {
             match self {
                 Action::Check => "Check for updates",
                 Action::Download => "Download",
@@ -137,7 +247,7 @@ mod native {
     }
 
     /// What to say about the updater's state, and the button that moves it on.
-    fn describe(state: &UpdaterState) -> (String, Option<Action>) {
+    pub(crate) fn describe(state: &UpdaterState) -> (String, Option<Action>) {
         match state {
             UpdaterState::Idle => (
                 "Check GitHub for a newer release".to_string(),

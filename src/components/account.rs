@@ -100,10 +100,13 @@ pub fn AccountGate(children: Element) -> Element {
 fn use_server_address_field() -> Signal<String> {
     let mut url = use_signal(String::new);
     use_effect(move || {
+        // The saved server, which is the one in use unless the library is on
+        // this device. A hosted page's own address is its host's, so the
+        // saved one is the only one worth showing there either way.
         url.set(if server_url::uses_device_backend() {
             server_url::server_backend_url().unwrap_or_default()
         } else {
-            server_url::backend_url()
+            server_url::server_backend_url().unwrap_or_else(server_url::backend_url)
         })
     });
     url

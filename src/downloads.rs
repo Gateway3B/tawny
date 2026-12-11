@@ -474,7 +474,41 @@ pub async fn export_download(entry: &DownloadEntry) -> Result<String, String> {
         saved.map(|path| format!("Saved to {path}"))
     }
 
-    #[cfg(not(target_os = "android"))]
+    // The hosted page's host opens the file in Downloads; the page writes it
+    // to the same upload address the native build's page does.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    {
+        #[derive(serde::Deserialize)]
+        struct Begun {
+            id: u64,
+            upload_url: String,
+        }
+        let begun: Begun = crate::hosted_page::call(
+            "/__tawny/export/begin",
+            &serde_json::json!({ "file_name": file_name, "mime_type": mime_type }),
+        )
+        .await?;
+        let upload = serde_json::to_string(&begun.upload_url).map_err(|error| error.to_string())?;
+        let failure = run_export(&format!(
+            "window.TawnyExport.exportToUpload({video_id}, {upload})"
+        ))
+        .await;
+        // Finished either way: a failed export deletes its half-written file.
+        let saved: Result<String, String> = crate::hosted_page::call(
+            "/__tawny/export/finish",
+            &serde_json::json!({ "id": begun.id, "keep": failure.is_none() }),
+        )
+        .await;
+        if let Some(failure) = failure {
+            return Err(failure);
+        }
+        saved.map(|path| format!("Saved to {path}"))
+    }
+
+    #[cfg(not(any(
+        target_os = "android",
+        all(feature = "hosted-page", target_arch = "wasm32")
+    )))]
     {
         let name = serde_json::to_string(&file_name).map_err(|error| error.to_string())?;
         let mime = serde_json::to_string(mime_type).map_err(|error| error.to_string())?;

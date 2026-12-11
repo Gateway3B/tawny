@@ -177,6 +177,11 @@ await new Promise(() => {});
 async fn connect() -> Result<Account, ConnectError> {
     use futures_util::future::{Either, select};
 
+    // A hosted page that just switched backend reconnects once its host has
+    // switched too.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    crate::hosted_page::settled().await;
+
     let request = Box::pin(async {
         match current_account().await {
             Ok(account) => return Ok(account),

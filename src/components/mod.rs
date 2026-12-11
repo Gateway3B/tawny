@@ -1,6 +1,6 @@
 mod account;
 
-mod app_updates;
+pub(crate) mod app_updates;
 
 mod deferred;
 

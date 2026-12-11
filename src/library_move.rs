@@ -41,10 +41,12 @@ pub async fn begin(destination: Destination) -> Result<(), String> {
     {
         return Err("Enter a full address, including http:// or https://.".into());
     }
+    // The saved server is the one in use when the library is not on this
+    // device; a hosted page's own address is its host's, not the server's.
     let source = if server_url::uses_device_backend() {
         "this device".to_string()
     } else {
-        server_url::backend_url()
+        server_url::server_backend_url().unwrap_or_else(server_url::backend_url)
     };
     let library = export_library()
         .await
@@ -113,7 +115,41 @@ mod store {
     }
 }
 
-#[cfg(not(all(not(feature = "server"), any(feature = "desktop", feature = "mobile"))))]
+/// In a hosted page, the page's own storage: its address does not change
+/// between launches, and a move switches backend inside the same page.
+#[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+mod store {
+    use super::PendingMove;
+
+    const KEY: &str = "tawny.pending-library";
+
+    fn storage() -> Option<web_sys::Storage> {
+        web_sys::window()?.local_storage().ok()?
+    }
+
+    pub fn save(pending: &PendingMove) -> Result<(), String> {
+        let json = serde_json::to_string(pending).map_err(|error| error.to_string())?;
+        storage()
+            .ok_or("This page cannot keep the library.")?
+            .set_item(KEY, &json)
+            .map_err(|_| "This page could not keep the library.".to_string())
+    }
+
+    pub fn load() -> Option<PendingMove> {
+        serde_json::from_str(&storage()?.get_item(KEY).ok()??).ok()
+    }
+
+    pub fn clear() {
+        if let Some(storage) = storage() {
+            let _ = storage.remove_item(KEY);
+        }
+    }
+}
+
+#[cfg(not(any(
+    all(not(feature = "server"), any(feature = "desktop", feature = "mobile")),
+    all(feature = "hosted-page", target_arch = "wasm32")
+)))]
 mod store {
     use super::PendingMove;
 

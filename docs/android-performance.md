@@ -446,6 +446,31 @@ full-screen player use the same media calls but were not exercised; the
 updater, export, on-phone resolving, the library move and the device backend
 are phase 3.
 
+## December 11, 2026: Tawny's own native features in the hosted build (phase 3)
+
+The hosted page reaches what only the app can do through routes on its
+host (`src/host.rs`, `/__tawny/...`), as async calls it awaits
+(`src/hosted_page.rs`). Checked on the phone emulator:
+
+- **Stream from this phone:** the host resolves with the app's yt-dlp (about
+  3 s) and the page plays through the local relay.
+- **Export:** the host opens the file in `Download/Tawny`, the page writes it
+  to the relay as before, and finishing publishes it.
+- **Server address and "On this device":** the choice is kept in the host,
+  which points its proxy at it (and starts the device backend for "On this
+  device"). A reconnect waits until the host has switched. Moving the library
+  to the device and back works.
+- **App updates:** the host checks GitHub and runs download and install; the
+  page shows the native card's words.
+- **Run in the WebView (experimental):** a per-device setting in both builds'
+  Settings, from the next launch. Off by default; a test build can start on
+  (`TAWNY_HOSTED_DEFAULT=on`).
+
+Seen while testing, not hosted-specific: a server on `127.0.0.1` shares its
+session cookie with the device backend (cookies ignore ports), so moving to
+the device and back signs the server's account out. Only a test setup puts
+both on `127.0.0.1`.
+
 ## Open native issues
 
 Seen on the native Android build during the November 2026 measurements.
