@@ -475,3 +475,28 @@ test("an attach asked to start paused loads without playing", async () => {
   assert.equal(h.players.length, 1);
   assert.equal(h.video.paused, true);
 });
+
+test("a stream that fails after seeking back recovers where the viewer went, not where it resumed", async () => {
+  const h = harness(async () => ({ ok: true, json: async () => session("renewed") }));
+  await h.transport.attach(h.video, session(), {
+    videoId: "video",
+    refreshUrl: "/renew",
+    startTime: 600,
+  });
+  assert.equal(h.video.currentTime, 600);
+  // Back to an earlier part: outside the buffer, which is where an expired or
+  // flaky stream fails.
+  h.video.currentTime = 120;
+  h.video.dispatchEvent({ type: "timeupdate" });
+  h.fail();
+  await h.settle();
+  assert.equal(h.players.length, 2);
+  assert.equal(h.video.currentTime, 120);
+
+  // And again from the renewed stream.
+  h.video.currentTime = 30;
+  h.fail();
+  await h.settle();
+  assert.equal(h.video.currentTime, 30);
+  await h.transport.detach(h.video);
+});

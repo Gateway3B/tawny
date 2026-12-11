@@ -765,10 +765,12 @@
         runtime.errorHandler = (event) => {
           event.stopImmediatePropagation();
           if (runtime.cancelled || video.__tawnyGeneration !== generation) return;
-          const position = Math.max(
-            playbackPosition(video),
-            rememberedPosition(video, recoveryOptions),
-          );
+          // Where the element is, whenever it has a place: the position this
+          // source was loaded at is only for a failure before it got one.
+          // Taking the later of the two pulled a viewer who had gone back to
+          // an earlier part - the seek most likely to fail, outside the
+          // buffer - forward to where the video had resumed.
+          const position = playbackPosition(video) || rememberedPosition(video, recoveryOptions);
           rememberPosition(video, recoveryOptions);
           recordTransportEvent({
             phase: "recovering",
