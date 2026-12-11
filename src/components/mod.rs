@@ -24,7 +24,7 @@ mod player;
 
 mod playlists;
 
-mod settings;
+pub(crate) mod settings;
 
 mod shell;
 

@@ -208,7 +208,7 @@ pub fn set_backend_url(url: &str) -> Option<String> {
 /// here, the same as the native build keeps it, and answered with the backend
 /// the host's proxy should use now. Starts the device backend if that is the
 /// choice.
-#[cfg(all(feature = "hosted-host", any(target_os = "android", target_os = "ios")))]
+#[cfg(feature = "hosted-host")]
 pub fn store_from_page(key: &str, value: &str) -> Result<String, String> {
     if key != BACKEND_URL_KEY && key != BACKEND_MODE_KEY {
         return Err(format!("The app does not keep {key}"));
@@ -226,7 +226,7 @@ pub fn store_from_page(key: &str, value: &str) -> Result<String, String> {
 }
 
 /// The values the hosted page reads synchronously, as kept here.
-#[cfg(all(feature = "hosted-host", any(target_os = "android", target_os = "ios")))]
+#[cfg(feature = "hosted-host")]
 pub fn snapshot_for_page() -> serde_json::Value {
     let mut values = serde_json::Map::new();
     for key in [BACKEND_URL_KEY, BACKEND_MODE_KEY] {

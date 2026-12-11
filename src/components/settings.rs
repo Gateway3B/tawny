@@ -619,6 +619,18 @@ fn SponsorCategoryRow(category: SponsorCategory) -> Element {
 /// WebView, beside a native host): an app built with it, or its hosted page.
 const HOSTED_SETTING_AVAILABLE: bool = cfg!(any(feature = "hosted-host", feature = "hosted-page"));
 
+/// Where the device keeps "Run in the WebView": read by the host at launch.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const HOSTED_KEY: &str = "tawny.hosted";
+
+/// Whether the next launch runs hosted. Kept natively, so the hosted page asks its host.
+#[host]
+async fn set_hosted_mode(on: bool) -> Result<(), HostError> {
+    g3_native_plugins::KeyValueStore::new()
+        .set(HOSTED_KEY, if on { "on" } else { "off" })
+        .map_err(HostError::new)
+}
+
 /// Run in the WebView (experimental), per device, from the next launch.
 #[component]
 fn HostedModeItem() -> Element {
@@ -641,25 +653,12 @@ fn HostedModeItem() -> Element {
                     onchange: move |enabled: bool| {
                         on.set(enabled);
                         spawn(async move {
-                            #[cfg(feature = "hosted-host")]
-                            let saved = crate::host::set_enabled(enabled);
-                            #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
-                            let saved = crate::hosted_page::call::<()>(
-                                "/__tawny/hosted",
-                                &serde_json::json!({ "on": enabled }),
-                            )
-                            .await;
-                            #[cfg(not(any(
-                                feature = "hosted-host",
-                                all(feature = "hosted-page", target_arch = "wasm32")
-                            )))]
-                            let saved: Result<(), String> = Ok(());
-                            match saved {
+                            match set_hosted_mode(enabled).await {
                                 Ok(()) => app_state.show_toast(
                                     "Tawny will start this way next time",
                                     Color::Success,
                                 ),
-                                Err(error) => app_state.show_toast(error, Color::Danger),
+                                Err(error) => app_state.show_toast(error.to_string(), Color::Danger),
                             }
                         });
                     },

@@ -111,11 +111,12 @@ mobile = [
     "reqwest",
 ]
 # Hosted mode (experimental, the Dioxus fork's G3-WASM-WEBVIEW.md): the web
-# build runs inside the phone's WebView beside a native host. `dx build
-# --android --hosted` turns both on: `hosted-page` for the web build it
-# bundles, `hosted-host` for the app around it.
-hosted-page = ["g3-native-plugins/hosted-page", "g3-route-transitions/hosted"]
-hosted-host = ["mobile", "dioxus/hosted", "g3-native-plugins/hosted-host"]
+# build runs inside the platform's WebView beside a native host. `dx build
+# --hosted` (with --android, --ios or --windows) turns both on: `hosted-page`
+# for the web build it bundles, `hosted-host` for the app around it. dx adds
+# `mobile` or `desktop` to the host for its platform.
+hosted-page = ["dioxus/hosted-page", "g3-native-plugins/hosted-page", "g3-route-transitions/hosted"]
+hosted-host = ["dioxus/hosted", "g3-native-plugins/hosted-host", "tokio"]
 server = [
     # Android only (see its dependency); no effect on other targets.
     "dep:rquickjs-sys",

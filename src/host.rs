@@ -1,6 +1,6 @@
 //! Hosted mode (experimental): the web build runs in the WebView and this process is its
-//! host (the Dioxus fork's `G3-WASM-WEBVIEW.md`). Built only with `dx build --android
-//! --hosted` or `--ios --hosted`; the plain mobile build is unchanged.
+//! host (the Dioxus fork's `G3-WASM-WEBVIEW.md`). Built only with `dx build --hosted` for
+//! Android, iOS or Windows; the plain native builds are unchanged.
 //!
 //! The host serves the page, proxies the backend, and runs the page's plugin calls and
 //! Tawny's own routes. On iOS, as in its native build, there is no on-phone resolving or export.
@@ -24,13 +24,7 @@ fn default_on() -> bool {
     option_env!("TAWNY_HOSTED_DEFAULT") == Some("on")
 }
 
-const HOSTED_KEY: &str = "tawny.hosted";
-
-/// Turns hosted mode on or off from the next launch, from either build's
-/// Settings.
-pub fn set_enabled(on: bool) -> Result<(), String> {
-    g3_native_plugins::KeyValueStore::new().set(HOSTED_KEY, if on { "on" } else { "off" })
-}
+use crate::components::settings::HOSTED_KEY;
 
 /// The bundle id fixes the page's port, and with it the page's storage.
 const APP_ID: &str = match option_env!("TAWNY_APP_ID") {
@@ -45,18 +39,27 @@ pub fn launch() -> ! {
         .with_startup_value("backend", serde_json::Value::String(backend));
     // The page's plugin calls (Back, the media session, dark mode, links the
     // app was opened with) run here, on the native plugins.
-    #[cfg(any(target_os = "android", target_os = "ios"))]
     let config = config
         .with_routes(g3_native_plugins::hosted::router().merge(routes::router()))
         .with_startup_fn("plugins", g3_native_plugins::hosted::startup)
         .with_startup_fn("tawny", crate::server_url::snapshot_for_page);
+    // The window, as the native desktop build has it: Tawny's icon, and no menu bar on Windows.
+    #[cfg(feature = "desktop")]
+    let config = {
+        let window = dioxus::desktop::Config::new().with_icon(
+            dioxus::desktop::icon_from_memory(include_bytes!("../assets/icon/icon.ico"))
+                .expect("the bundled Tawny icon is valid"),
+        );
+        #[cfg(target_os = "windows")]
+        let window = window.with_menu(None);
+        config.with_desktop_config(window)
+    };
     dioxus::hosted::launch(config)
 }
 
 /// Tawny's host routes, under `/__tawny/`: what the hosted page cannot do
 /// itself. Each takes JSON and answers `{"ok": ..}` or `{"error": ".."}`
 /// (`hosted_page::call`). On-phone resolving and export are Android's alone.
-#[cfg(any(target_os = "android", target_os = "ios"))]
 mod routes {
     #[cfg(target_os = "android")]
     use std::{
@@ -85,7 +88,6 @@ mod routes {
             .route("/__tawny/store", post(store))
             .route("/__tawny/updater", get(updater).post(updater))
             .route("/__tawny/updater/act", post(updater_act))
-            .route("/__tawny/hosted", post(set_hosted))
     }
 
     fn answer<T: serde::Serialize>(result: Result<T, String>) -> Json<Value> {
@@ -220,15 +222,5 @@ mod routes {
             "Install" | "OpenStore" => updater.install(),
             other => Err(format!("The updater cannot {other}")),
         })
-    }
-
-    #[derive(Deserialize)]
-    struct Hosted {
-        on: bool,
-    }
-
-    /// Whether the next launch runs hosted.
-    async fn set_hosted(Json(request): Json<Hosted>) -> Json<Value> {
-        answer(super::set_enabled(request.on))
     }
 }
