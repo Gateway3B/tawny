@@ -32,7 +32,7 @@ mod controls;
 mod fullscreen;
 
 use super::{DownloadButton, VideoGrid, linkify::Linkified};
-use controls::PlayerControls;
+use controls::{PlayerControls, RunSteps};
 
 /// The player's transport fetches from the webview, not through the server
 /// functions, so it has to be told the backend the viewer chose in settings -
@@ -1341,7 +1341,20 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                     // only reads as something going wrong.
                     div {
                         class: "player-stage-status",
-                        Spinner {}
+                        if !expanded() {
+                            Spinner {}
+                        }
+                    }
+                    // Expanded, the spinner sits where play will, between the
+                    // run's steps: skipping is most wanted before a video has
+                    // started, not after waiting for it.
+                    if expanded() {
+                        RunSteps {
+                            class: "player-controls-center player-resolving-steps",
+                            video_id: video.id.clone(),
+                            on_advance,
+                            Spinner {}
+                        }
                     }
                 } else {
                     // A drag down puts the player away here too; the controls
@@ -1435,6 +1448,10 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                         ChevronLeft { size: 26 }
                     }
                 }
+                // On the stage rather than in the control bar: fullscreen, and
+                // with it the window's system bars, can change while the stream
+                // is still resolving and there is no bar yet.
+                NativePlayerBridges { title: video.title.clone() }
                 PlayerChapters {}
                 // Minimized, the player is the video alone. The picture is one
                 // button that opens it, beneath the play controls; a drag on it

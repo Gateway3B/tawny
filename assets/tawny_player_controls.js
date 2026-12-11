@@ -157,6 +157,29 @@
     return !(media && controllers.has(media));
   }
 
+  // The window's system bars follow the player's fullscreen from here rather
+  // than from a controller. Fullscreen is often entered while the stream is
+  // still resolving - a swipe up, a turn to landscape - when no controller
+  // exists yet, and Android's status bar then stayed over the spinner, and the
+  // stage's Back under it, until the video loaded. The bridges sit on the
+  // stage itself for the same reason.
+  let systemBarsHidden = false;
+  const syncSystemBars = () => {
+    const stage = document.getElementById("tawny-player");
+    if (!stage) return;
+    const active = fullscreenElement();
+    const hidden = Boolean(active && (active === stage || stage.contains(active)));
+    if (hidden === systemBarsHidden) return;
+    systemBarsHidden = hidden;
+    stage
+      .querySelector(
+        hidden ? "[data-player-native-system-bars-hide]" : "[data-player-native-system-bars-show]",
+      )
+      ?.click();
+  };
+  document.addEventListener("fullscreenchange", syncSystemBars);
+  document.addEventListener("webkitfullscreenchange", syncSystemBars);
+
   let sheetFlick = null;
   document.addEventListener(
     "pointerdown",
@@ -180,9 +203,9 @@
       if (!isVerticalFlick(event.clientX - flick.x, dy, Date.now() - flick.at)) return;
       const stage = document.getElementById("tawny-player");
       if (!stage) return;
-      // Up is fullscreen, the same as on an attached player. The controller
-      // applies the window's bars and rotation when it attaches, because the
-      // bridges that do it only exist once a stream has resolved.
+      // Up is fullscreen, the same as on an attached player. The system bars
+      // follow at once (`syncSystemBars`); rotation waits for the controller,
+      // which knows the video's shape.
       if (dy < 0) {
         if (!fullscreenElement()) enterFullscreenFor(stage);
         return;
@@ -403,6 +426,31 @@
         document.querySelector(".persistent-player.mini [data-player-expand]")?.click();
       };
       open();
+    },
+    true,
+  );
+
+  // The same goes for the tab bar: a tap in the last frames of minimizing
+  // pressed the snapshot, landed on the document and did nothing, so it took
+  // a second tap. The bar is persistent chrome, laid out the same in both
+  // pages, so a press inside one of its controls can only mean that control.
+  document.addEventListener(
+    "click",
+    (event) => {
+      const root = document.documentElement;
+      if (!event.isTrusted || event.target !== root || !root.dataset.routeTransition) return;
+      const { clientX: x, clientY: y } = event;
+      const control = [
+        ...document.querySelectorAll(".route-transition-persistent-region :is(button, a[href])"),
+      ].find(
+        (element) =>
+          !element.closest(".persistent-player") &&
+          insideBox(element.getBoundingClientRect(), x, y),
+      );
+      if (!control) return;
+      event.preventDefault();
+      event.stopPropagation();
+      control.click();
     },
     true,
   );
@@ -1800,19 +1848,10 @@
         screen.orientation?.lock?.("landscape")?.catch?.(() => {});
       } catch (_) {}
     };
-    let systemBarsHidden = false;
+    // The window's system bars are not handled here but by `syncSystemBars`,
+    // which also covers the time before a controller exists.
     const syncFullscreen = () => {
       const fullscreen = isPlayerFullscreen();
-      if (fullscreen !== systemBarsHidden) {
-        systemBarsHidden = fullscreen;
-        root
-          .querySelector(
-            fullscreen
-              ? "[data-player-native-system-bars-hide]"
-              : "[data-player-native-system-bars-show]",
-          )
-          ?.click();
-      }
       if (fullscreen) {
         applyFullscreenOrientation();
       } else {

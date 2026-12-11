@@ -1092,6 +1092,28 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   visibility: hidden;
 }
 
+/* The bar stays down while a video starts, but the run's steps do not wait
+   for it: skipping a video is most wanted before it has played. Everything
+   else in the bar stays hidden until a tap raises it. */
+.player-starting .tawny-player-controls:not(.controls-visible) {
+  opacity: 1;
+}
+
+.player-starting .tawny-player-controls:not(.controls-visible) > :not(.player-controls-center) {
+  visibility: hidden;
+}
+
+.player-starting .tawny-player-controls:not(.controls-visible) .player-step-button {
+  pointer-events: auto;
+}
+
+/* Before a stream resolves there is no bar at all; the steps stand on their
+   own around the spinner. */
+.player-resolving-steps {
+  z-index: 5;
+  color: rgba(255, 255, 255, 0.86);
+}
+
 .player-buffering-ring {
   width: 2.4rem;
   height: 2.4rem;
@@ -1753,6 +1775,13 @@ html[data-android-pip="true"] .persistent-player-stage iframe {
 
 .persistent-player.mini .player-stage-back {
   display: none;
+}
+
+/* Kept clear of a status bar or cutout for the moment before the window
+   hides its bars, as the attached bar's top row is. */
+#tawny-player:fullscreen .player-stage-back,
+#tawny-player.is-fullscreen .player-stage-back {
+  top: max(0.45rem, var(--g3-safe-area-top, env(safe-area-inset-top)));
 }
 
 /* The stage owns vertical drags while it is expanded, the same as the attached

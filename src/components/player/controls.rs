@@ -5,7 +5,6 @@ use dioxus_icons::lucide::{
 };
 use g3_route_transitions::{animated_back_or_navigate, animated_navigate};
 
-use super::NativePlayerBridges;
 use crate::{app::Route, state::AppState};
 
 /// Controls subscribe to presentation state without owning the media element.
@@ -37,25 +36,8 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
     let autoplay_enabled = app_state.settings.read().autoplay_for(is_short);
     let autoplay_video_id = video_id.clone();
     let mut autoplay_settings = app_state.settings;
-    // A run is anything with somewhere to go: a queue ahead, a playlist being
-    // run, a video stepped back from, or any combination. Each direction is
-    // independently rendered below, so an unavailable side is absent rather than
-    // a permanent disabled button.
-    //
-    // Asked of the run rather than of the queue's length: a queue holding only a
-    // spent playlist marker has nothing left to play, and offering a Next that
-    // does nothing is worse than not offering one.
     let has_next_queued = app_state.has_next_in_run(&video_id);
-    let can_step_back = app_state.can_step_back_in_run(&video_id);
-    // Naming the playlist is the only thing that tells a viewer these arrows
-    // walk the list they pressed play on rather than a queue they hand-built.
-    let run_name = app_state
-        .running_playlist_name()
-        .unwrap_or_else(|| "queue".to_string());
-    let next_label = format!("Next in {run_name}");
-    let previous_label = format!("Previous in {run_name}");
-    let step_forward_id = video_id.clone();
-    let step_back_id = video_id.clone();
+    let run_video_id = video_id.clone();
 
     rsx! {
         div {
@@ -158,25 +140,10 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
             // keys on a keyboard - but moving through a queue is not
             // seeking, and there is no gesture for it. The pair only
             // appears when there is a run to move through.
-            div { class: "player-controls-center",
-                if can_step_back {
-                    button {
-                        r#type: "button",
-                        class: "player-control-button player-step-button player-step-previous",
-                        aria_label: "{previous_label}",
-                        title: "{previous_label}",
-                        onclick: move |_| {
-                            let current = step_back_id.clone();
-                            spawn(async move {
-                                let Some(previous) = app_state.step_back_in_run(&current) else {
-                                    return;
-                                };
-                                animated_navigate(Route::VideoDetail { id: previous }).await;
-                            });
-                        },
-                        ChevronLeft { size: 27 }
-                    }
-                }
+            RunSteps {
+                class: "player-controls-center",
+                video_id: run_video_id,
+                on_advance,
                 button {
                     r#type: "button",
                     class: "player-control-button player-play-button",
@@ -185,21 +152,6 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                     "data-player-action": "toggle",
                     span { class: "player-play-icon", Play { size: 38, fill: "currentColor" } }
                     span { class: "player-pause-icon", Pause { size: 38, fill: "currentColor" } }
-                }
-                if has_next_queued {
-                    button {
-                        r#type: "button",
-                        class: "player-control-button player-step-button player-step-next",
-                        aria_label: "{next_label}",
-                        title: "{next_label}",
-                        onclick: move |_| {
-                            let current = step_forward_id.clone();
-                            if let Some(next) = app_state.take_next_queued(&current) {
-                                on_advance.call(next);
-                            }
-                        },
-                        ChevronRight { size: 27 }
-                    }
                 }
             }
             div { class: "player-options-menu", "data-player-options-menu": "", hidden: true,
@@ -291,7 +243,6 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         "data-player-chapters-open": "",
                         onclick: move |_| chapters_sheet.set(true),
                     }
-                    NativePlayerBridges { title: playback_title.clone() }
                     button {
                         r#type: "button",
                         class: "player-caption-state-bridge",
@@ -376,6 +327,77 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         aria_label: "Video progress",
                         "data-player-progress": "",
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Previous and next in the run, around `children`: play once the video has
+/// loaded, the spinner while it resolves. Skipping a video is most wanted
+/// before it has started, so the pair does not wait for the control bar.
+///
+/// A run is anything with somewhere to go: a queue ahead, a playlist being
+/// run, a video stepped back from, or any combination. Each direction is
+/// rendered on its own, so an unavailable side is absent rather than a
+/// permanent disabled button.
+#[component]
+pub(super) fn RunSteps(
+    class: &'static str,
+    video_id: String,
+    on_advance: EventHandler<String>,
+    children: Element,
+) -> Element {
+    let app_state = use_context::<AppState>();
+    // Asked of the run rather than of the queue's length: a queue holding only a
+    // spent playlist marker has nothing left to play, and offering a Next that
+    // does nothing is worse than not offering one.
+    let has_next_queued = app_state.has_next_in_run(&video_id);
+    let can_step_back = app_state.can_step_back_in_run(&video_id);
+    // Naming the playlist is the only thing that tells a viewer these arrows
+    // walk the list they pressed play on rather than a queue they hand-built.
+    let run_name = app_state
+        .running_playlist_name()
+        .unwrap_or_else(|| "queue".to_string());
+    let next_label = format!("Next in {run_name}");
+    let previous_label = format!("Previous in {run_name}");
+    let step_forward_id = video_id.clone();
+    let step_back_id = video_id.clone();
+
+    rsx! {
+        div { class,
+            if can_step_back {
+                button {
+                    r#type: "button",
+                    class: "player-control-button player-step-button player-step-previous",
+                    aria_label: "{previous_label}",
+                    title: "{previous_label}",
+                    onclick: move |_| {
+                        let current = step_back_id.clone();
+                        spawn(async move {
+                            let Some(previous) = app_state.step_back_in_run(&current) else {
+                                return;
+                            };
+                            animated_navigate(Route::VideoDetail { id: previous }).await;
+                        });
+                    },
+                    ChevronLeft { size: 27 }
+                }
+            }
+            {children}
+            if has_next_queued {
+                button {
+                    r#type: "button",
+                    class: "player-control-button player-step-button player-step-next",
+                    aria_label: "{next_label}",
+                    title: "{next_label}",
+                    onclick: move |_| {
+                        let current = step_forward_id.clone();
+                        if let Some(next) = app_state.take_next_queued(&current) {
+                            on_advance.call(next);
+                        }
+                    },
+                    ChevronRight { size: 27 }
                 }
             }
         }
