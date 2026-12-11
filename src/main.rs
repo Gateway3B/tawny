@@ -21,6 +21,9 @@ mod db;
 #[cfg(feature = "server")]
 mod health;
 
+#[cfg(feature = "hosted-host")]
+mod host;
+
 mod library_move;
 
 mod library_sync;
@@ -96,6 +99,12 @@ fn main() {
     // Before launch too, so Settings finds the updater ready.
     #[cfg(any(feature = "desktop", feature = "mobile"))]
     updater::configure();
+
+    // Hosted mode: the web build in the WebView, with this process as its host.
+    #[cfg(feature = "hosted-host")]
+    if host::enabled() {
+        host::launch();
+    }
 
     #[cfg(any(feature = "desktop", feature = "mobile"))]
     let config = NativeConfig::new().with_custom_head(app::native_head());

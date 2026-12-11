@@ -110,6 +110,12 @@ mobile = [
     # The local relay that hands streams resolved on the phone to the player.
     "reqwest",
 ]
+# Hosted mode (experimental, the Dioxus fork's G3-WASM-WEBVIEW.md): the web
+# build runs inside the phone's WebView beside a native host. `dx build
+# --android --hosted` turns both on: `hosted-page` for the web build it
+# bundles, `hosted-host` for the app around it.
+hosted-page = []
+hosted-host = ["mobile", "dioxus/hosted"]
 server = [
     # Android only (see its dependency); no effect on other targets.
     "dep:rquickjs-sys",

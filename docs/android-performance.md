@@ -283,6 +283,72 @@ with the native build kept as the default until it is proven:
 - **Before a run:** check that the feed's filter is on All. A stray tap at the
   top of the phone's screen lands on the filter tabs.
 
+## December 10, 2026: the hosted prototype, on the phone emulator
+
+The first working hosted build: the design in the Dioxus fork's
+`G3-WASM-WEBVIEW.md` (phase 1), built with `dx build --android --hosted`.
+The Tab A is no longer a gate; development and these numbers are on the
+`Hosted_Perf_API_35` emulator (x86_64, 1080×2400, 60 Hz). An emulator runs on
+the PC's CPU, so read these as hosted against native on the same machine, not
+as phone speed. The pass/fail numbers come from the OnePlus.
+
+### Setup
+
+- **Hosted:** `net.gateway3.tawnyhosted`. The release web build (opt-level z)
+  served from the APK by the host on `127.0.0.1:44921`, every other request
+  proxied to the backend through the native cookie jar.
+- **Native:** `net.gateway3.tawnymeasure`, the same commit's release mobile
+  build.
+- **Both:** `SERVER_URL=http://127.0.0.1:8085` (the release server, over
+  `adb reverse`), `DIOXUS_WEBVIEW_DEVTOOLS=1` for the scripts, the same
+  account and feed (identical first cards).
+- Two alternating rounds of 7 runs each of `measure-android.mjs --hz 60`, then
+  two rounds of 5 cold starts each.
+
+### What works
+
+- The page loads from the host, signs in through the proxy (POST bodies and
+  the session cookie), keeps the session across a cold start, and plays video
+  with Shaka with its segments going through the host.
+- Not yet: the native plugins (back button, media session, safe area, deep
+  links, updater), phone-side resolving, export, the library move and the
+  device backend. Back leaves the app.
+
+### What it measured
+
+Medians of 14 runs; time from release to the result, in ms.
+
+| Interaction | Native | Hosted |
+| --- | --- | --- |
+| Swipe a card (Play next) | 98 | 15 |
+| Actions sheet | 131 | 108 |
+| Open the player | 240 ms, 29 dropped | 322 ms, 53 dropped |
+| Subscriptions tab | 128 | 126 |
+| Fling the feed, dropped frames | 8 | 0 |
+| Cold start to the first card (two rounds) | 1.22 / 1.40 s | 1.58 / 1.65 s |
+
+Rust's longest handler per interaction ran 64–136 ms in the page (hosted),
+against under 30 ms on the native side's page, which runs no Rust.
+
+### Reading it
+
+- The shape matches the phone's: touches that only need the page are much
+  faster hosted (the swipe, the fling), and the sheet and tab are no slower.
+- Opening the player is slower hosted here, where the phone had it faster.
+  The emulator's software video path and the proxy both sit in that number;
+  check on the phone before reading anything into it.
+- Cold start is 0.25–0.35 s slower, over the design's 150 ms target. The page
+  compiles 3.3 MB of wasm on each launch unless the WebView's code cache keeps
+  it; whether it does is the first thing to check.
+
+### Notes for the next run
+
+- dx keeps every old wasm in the web build's `public/assets`, and the hosted
+  build bundles all of them (the APK was 119 MB). Clean `public/` before a
+  hosted release build until dx does.
+- The x86_64 NDK wrapper needed the same fix as the arm64 one
+  (`--rsp-quoting=windows`, the `.orig` beside it).
+
 ## Open native issues
 
 Seen on the native Android build during the November 2026 measurements.

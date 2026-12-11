@@ -142,6 +142,14 @@ pub fn default_backend_url() -> String {
     COMPILED_DEFAULT.unwrap_or(FALLBACK_DEFAULT).to_string()
 }
 
+/// Whether the page runs inside the app's WebView, served by its host (`window.__g3host`).
+#[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+pub fn is_hosted_page() -> bool {
+    web_sys::window()
+        .and_then(|window| web_sys::js_sys::Reflect::get(&window, &"__g3host".into()).ok())
+        .is_some_and(|host| host.is_object())
+}
+
 #[cfg(all(not(feature = "server"), target_arch = "wasm32"))]
 fn page_origin() -> Option<String> {
     let origin = web_sys::window()?.location().origin().ok()?;
@@ -153,6 +161,11 @@ fn page_origin() -> Option<String> {
 /// A first launch has not chosen one, which is what puts the setup screen in
 /// front of the app rather than letting it fail against a default nobody picked.
 pub fn has_chosen_backend() -> bool {
+    // Hosted mode: the host chose the backend and proxies the page's requests to it.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    if is_hosted_page() {
+        return true;
+    }
     // A device backend that will not start counts as no choice: the setup
     // screen then says why and offers a server instead.
     if uses_device_backend() {
