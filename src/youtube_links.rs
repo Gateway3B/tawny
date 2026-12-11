@@ -133,7 +133,7 @@ pub fn open_youtube_link(app_state: AppState, link: YoutubeLink) {
 /// another app. Mounted inside the router so it can navigate.
 #[component]
 pub fn YoutubeLinkReceiver() -> Element {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", feature = "hosted-page"))]
     {
         let app_state = use_context::<AppState>();
         let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
@@ -152,7 +152,17 @@ pub fn YoutubeLinkReceiver() -> Element {
                         ),
                     }
                 }
+                #[cfg(target_os = "android")]
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                // The hosted page reads links its host already received, so
+                // this only checks a queue in the page.
+                #[cfg(not(target_os = "android"))]
+                {
+                    let mut tick = document::eval(
+                        "await new Promise((resolve) => setTimeout(resolve, 1000)); dioxus.send(true);",
+                    );
+                    let _ = tick.recv::<bool>().await;
+                }
             }
         });
     }

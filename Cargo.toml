@@ -114,8 +114,8 @@ mobile = [
 # build runs inside the phone's WebView beside a native host. `dx build
 # --android --hosted` turns both on: `hosted-page` for the web build it
 # bundles, `hosted-host` for the app around it.
-hosted-page = []
-hosted-host = ["mobile", "dioxus/hosted"]
+hosted-page = ["g3-native-plugins/hosted-page", "g3-route-transitions/hosted"]
+hosted-host = ["mobile", "dioxus/hosted", "g3-native-plugins/hosted-host"]
 server = [
     # Android only (see its dependency); no effect on other targets.
     "dep:rquickjs-sys",

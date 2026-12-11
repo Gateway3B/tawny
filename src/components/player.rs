@@ -28,7 +28,7 @@ use g3_ui::{
 };
 
 mod controls;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "hosted-page")))]
 mod fullscreen;
 
 use super::{DownloadButton, VideoGrid, linkify::Linkified};
@@ -129,7 +129,7 @@ fn sync_player_metadata(
     });
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "hosted-page"))]
 #[component]
 fn NativePlayerBridges(title: String) -> Element {
     let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
@@ -203,7 +203,7 @@ fn NativePlayerBridges(title: String) -> Element {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "hosted-page")))]
 #[component]
 fn NativePlayerBridges(title: String) -> Element {
     let _ = title;
@@ -925,7 +925,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
         (resolve_failed_for_now || playback_failed()).then_some(attempts)
     });
 
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(any(target_os = "android", target_os = "ios", feature = "hosted-page"))]
     {
         let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
         use_effect(move || {

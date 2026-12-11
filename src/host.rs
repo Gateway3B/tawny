@@ -2,9 +2,9 @@
 //! host (the Dioxus fork's `G3-WASM-WEBVIEW.md`). Built only with `dx build --android
 //! --hosted`; the plain mobile build is unchanged.
 //!
-//! The prototype hosts the page and proxies the backend. Phone-side resolving, export, the
-//! library move and the native plugins still need their host routes, so those features do not
-//! work in this mode yet.
+//! The host serves the page, proxies the backend, and runs the page's plugin calls. Phone-side
+//! resolving, export, the library move and the updater still need their host routes, so those
+//! features do not work in this mode yet.
 
 /// Whether this launch runs hosted. On unless the device turned it off, so one APK can be
 /// compared both ways: `tawny.hosted` = `off` in the key-value store runs the native UI.
@@ -31,5 +31,11 @@ pub fn launch() -> ! {
     let config = dioxus::hosted::HostConfig::new(APP_ID)
         .with_backend(backend.clone())
         .with_startup_value("backend", serde_json::Value::String(backend));
+    // The page's plugin calls (Back, the media session, dark mode, links the
+    // app was opened with) run here, on the native plugins.
+    #[cfg(target_os = "android")]
+    let config = config
+        .with_routes(g3_native_plugins::hosted::router())
+        .with_startup_fn("plugins", g3_native_plugins::hosted::startup);
     dioxus::hosted::launch(config)
 }

@@ -2,7 +2,7 @@ use crate::{app::Route, state::AppState};
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{History, House, List as ListIcon, ListVideo, Search, Settings, Users};
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "android", target_os = "ios", feature = "hosted-page"))]
 use g3_native_plugins::NativePlugins;
 use g3_route_transitions::{
     NavigationTransition, ROUTE_TRANSITION_PERSISTENT_REGION_CLASS, RouteTransitionPageRegion,
@@ -40,7 +40,7 @@ fn NativeBackCoordinator() -> Element {
     let overlay_open = use_memo(move || g3_ui::open_sheet_count() > 0 || (app_state.share_open)());
     use_native_back_navigation_with_layer::<Route>(overlay_open);
 
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", feature = "hosted-page"))]
     let _native_back_behavior = use_hook(|| {
         document::eval(
             r#"
@@ -104,7 +104,7 @@ fn NativeBackCoordinator() -> Element {
     rsx! {}
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "android", target_os = "ios", feature = "hosted-page"))]
 #[component]
 fn NativeMediaCoordinator() -> Element {
     let mut plugins = use_context::<NativePlugins>();
@@ -140,7 +140,7 @@ fn NativeMediaCoordinator() -> Element {
     rsx! {}
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "hosted-page")))]
 #[component]
 fn NativeMediaCoordinator() -> Element {
     rsx! {}

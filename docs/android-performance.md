@@ -424,6 +424,28 @@ Interactions are medians of 14, release to result in ms.
 - **Opening the player** was slower hosted only on the emulator; on the phone
   it is 46 ms faster.
 
+## December 11, 2026: plugins in the hosted build (phase 2)
+
+The hosted page now reaches the native plugins through the host
+(g3-native-plugins' `hosted-page` / `hosted-host`, g3-route-transitions'
+`hosted`). Checked on the phone emulator:
+
+- **Back:** goes back from a page or sheet, and leaves the app at the first
+  page, as in the native build. Before, it left the app from anywhere.
+- **Dark mode:** follows the system. Before, the page drew light on a phone in
+  dark mode, because the WebView reports the app's light theme.
+- **Media session:** playing a video publishes the system media session
+  ("PLAYING", with the title) and its notification.
+- **Links:** a YouTube link sent to the running app opens the video.
+- **External links:** open in the system browser.
+- Dark mode was also confirmed on the OnePlus; its Back test waits for the
+  phone to be unlocked.
+
+Not yet hosted: picture-in-picture, orientation and the system bars in the
+full-screen player use the same media calls but were not exercised; the
+updater, export, on-phone resolving, the library move and the device backend
+are phase 3.
+
 ## Open native issues
 
 Seen on the native Android build during the November 2026 measurements.

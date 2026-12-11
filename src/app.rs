@@ -203,13 +203,13 @@ pub fn App() -> Element {
 /// dark. The system is asked directly there. Everywhere else the page's media
 /// query is right, and Auto's `light-dark()` pairs follow it.
 fn system_dark() -> Option<bool> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", feature = "hosted-page"))]
     {
         let mut plugins = try_consume_context::<g3_native_plugins::NativePlugins>()?;
         plugins.appearance.with_mut(|appearance| appearance.dark())
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", feature = "hosted-page")))]
     None
 }
 
