@@ -26,22 +26,14 @@ fn default_on() -> bool {
 
 use crate::components::settings::HOSTED_KEY;
 
-/// The bundle id fixes the page's port, and with it the page's storage.
-const APP_ID: &str = match option_env!("TAWNY_APP_ID") {
-    Some(id) => id,
-    None => "net.gateway3.tawny",
-};
-
 pub fn launch() -> ! {
+    // The app id (which fixes the page's port and storage) is the bundle id dx builds in, and
+    // the native plugins' bridge registers itself; Tawny adds its backend and routes.
     let backend = crate::server_url::backend_url();
-    let config = dioxus::hosted::HostConfig::new(APP_ID)
+    let config = dioxus::hosted::HostConfig::default()
         .with_backend(backend.clone())
-        .with_startup_value("backend", serde_json::Value::String(backend));
-    // The page's plugin calls (Back, the media session, dark mode, links the
-    // app was opened with) run here, on the native plugins.
-    let config = config
-        .with_routes(g3_native_plugins::hosted::router().merge(routes::router()))
-        .with_startup_fn("plugins", g3_native_plugins::hosted::startup)
+        .with_startup_value("backend", serde_json::Value::String(backend))
+        .with_routes(routes::router())
         .with_startup_fn("tawny", crate::server_url::snapshot_for_page);
     // The window, as the native desktop build has it: Tawny's icon, and no menu bar on Windows.
     #[cfg(feature = "desktop")]
