@@ -812,28 +812,60 @@ impl AppServerState {
     }
 
     /// Take every video this viewer has watched out of a playlist. Returns
-    /// how many were removed.
+    /// what was removed, each with the position it held, so Undo can put
+    /// them back where they were.
     pub async fn remove_watched_from_playlist(
         &self,
         owner: &str,
         playlist_id: &str,
-    ) -> Result<usize> {
+    ) -> Result<Vec<(usize, String)>> {
         let _guard = self.sync_lock.lock().await;
         let Some(mut playlist) = self.find_playlist(owner, playlist_id).await? else {
-            return Ok(0);
+            return Ok(Vec::new());
         };
         let watched = self
             .watched_ids(owner)
             .await?
             .into_iter()
             .collect::<HashSet<_>>();
-        let before = playlist.video_ids.len();
-        playlist.video_ids.retain(|id| !watched.contains(id));
-        let removed = before - playlist.video_ids.len();
-        if removed > 0 {
+        let (removed, kept): (Vec<_>, Vec<_>) = playlist
+            .video_ids
+            .into_iter()
+            .enumerate()
+            .partition(|(_, id)| watched.contains(id));
+        playlist.video_ids = kept.into_iter().map(|(_, id)| id).collect();
+        if !removed.is_empty() {
             self.upsert_playlist(owner, &playlist).await?;
         }
         Ok(removed)
+    }
+
+    /// Put removed videos back at the positions they held. Positions are
+    /// filled lowest first, so a run of removals comes back in its old order;
+    /// a video the playlist holds again already stays where it is.
+    pub async fn restore_to_playlist(
+        &self,
+        owner: &str,
+        playlist_id: &str,
+        mut entries: Vec<(usize, String)>,
+    ) -> Result<()> {
+        let _guard = self.sync_lock.lock().await;
+        let mut playlist = self
+            .find_playlist(owner, playlist_id)
+            .await?
+            .ok_or(Refusal("that playlist no longer exists"))?;
+        entries.sort_by_key(|(position, _)| *position);
+        let before = playlist.video_ids.len();
+        for (position, video_id) in entries {
+            if !playlist.video_ids.contains(&video_id) {
+                let at = position.min(playlist.video_ids.len());
+                playlist.video_ids.insert(at, video_id);
+            }
+        }
+        if playlist.video_ids.len() != before {
+            self.upsert_playlist(owner, &playlist).await?;
+        }
+        Ok(())
     }
 
     /// Put the owner's playlists in the order given. A playlist the list does
@@ -1524,6 +1556,43 @@ mod tests {
             .unwrap();
         let playlist = state.find_playlist(&owner, "later").await.unwrap().unwrap();
         assert_eq!(playlist.video_ids, ["d", "b", "a", "c", "e"]);
+    }
+
+    #[tokio::test]
+    async fn undoing_remove_watched_puts_each_video_back_in_place() {
+        let (state, owner) = state_and_owner().await;
+        state.save_playlist(&owner, "later", "Later").await.unwrap();
+        for id in ["e", "d", "c", "b", "a"] {
+            state
+                .set_in_playlist(&owner, "later", id, true, None)
+                .await
+                .unwrap();
+        }
+        let watched = |video_id: &str| VideoProgress {
+            video_id: video_id.into(),
+            watched: true,
+            progress_seconds: 600,
+            audio_only: false,
+        };
+        state
+            .save_progress(&owner, &[watched("b"), watched("d")])
+            .await
+            .unwrap();
+
+        let removed = state
+            .remove_watched_from_playlist(&owner, "later")
+            .await
+            .unwrap();
+        assert_eq!(removed, [(1, "b".to_string()), (3, "d".to_string())]);
+        let playlist = state.find_playlist(&owner, "later").await.unwrap().unwrap();
+        assert_eq!(playlist.video_ids, ["a", "c", "e"]);
+
+        state
+            .restore_to_playlist(&owner, "later", removed)
+            .await
+            .unwrap();
+        let playlist = state.find_playlist(&owner, "later").await.unwrap().unwrap();
+        assert_eq!(playlist.video_ids, ["a", "b", "c", "d", "e"]);
     }
 
     #[tokio::test]

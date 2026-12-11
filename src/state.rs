@@ -45,11 +45,25 @@ pub enum PlaylistSave {
     AlreadyThere(String),
 }
 
+/// Videos just taken out of a playlist, held for the Undo toast.
 #[derive(Clone, PartialEq)]
-pub struct RemovedPlaylistVideo {
-    pub video: Video,
+pub struct PlaylistRemoval {
     pub playlist_id: String,
+    pub entries: Vec<RemovedEntry>,
+    pub message: String,
+    /// Tells one removal's toast from the next, so a second removal opens a
+    /// fresh toast rather than reusing the first one's timer.
+    pub revision: u64,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct RemovedEntry {
+    /// Where it sat before the removal.
     pub position: usize,
+    pub video_id: String,
+    /// The video itself when this device had it, to show again before the
+    /// server answers.
+    pub video: Option<Video>,
 }
 
 /// A channel to sort into groups. A video carries only its channel's id and
@@ -106,7 +120,7 @@ pub struct AppState {
     /// this state, so a component inside the wrapper hands it over once it
     /// mounts. Until then a notice has nowhere to show and is dropped.
     pub toaster: Signal<Option<Toaster>>,
-    pub undo_removal: Signal<Option<RemovedPlaylistVideo>>,
+    pub undo_removal: Signal<Option<PlaylistRemoval>>,
     last_toast: Signal<Option<ToastId>>,
     toast_revision: Signal<u64>,
     pub playlist_picker_video: Signal<Option<Video>>,
@@ -630,82 +644,101 @@ impl AppState {
                 contents.videos.retain(|video| video.id != *video_id);
             }
         });
-        let removal = RemovedPlaylistVideo {
-            video: video.clone(),
+        let removal = PlaylistRemoval {
             playlist_id: playlist_id.to_string(),
-            position,
+            entries: vec![RemovedEntry {
+                position,
+                video_id: video_id.clone(),
+                video: Some(video.clone()),
+            }],
+            message: "Removed from playlist".into(),
+            revision,
         };
         // The card's scope disappears with the optimistic edit. Keep the
         // request alive, and offer Undo only after that request has finished.
         dioxus::core::spawn_forever(async move {
             let result = api::set_in_playlist(
                 removal.playlist_id.clone(),
-                removal.video.id.clone(),
+                removal.entries[0].video_id.clone(),
                 false,
                 None,
             )
             .await;
             invalidate(DataChange::Playlists);
             match result {
-                Ok(_) if *self.toast_revision.peek() == revision => {
-                    if let Some(toaster) = *self.toaster.peek()
-                        && let Some(id) = self.last_toast.write().take()
-                    {
-                        toaster.dismiss(id);
-                    }
-                    self.undo_removal.set(Some(removal));
-                }
-                Ok(_) => {}
+                Ok(_) => self.offer_undo(removal),
                 Err(_) => self.show_toast("Could not remove that video", Color::Danger),
             }
         });
         true
     }
 
+    /// Show the Undo toast for a finished removal, unless another notice has
+    /// been raised since it began.
+    fn offer_undo(mut self, removal: PlaylistRemoval) {
+        if *self.toast_revision.peek() != removal.revision {
+            return;
+        }
+        if let Some(toaster) = *self.toaster.peek()
+            && let Some(id) = self.last_toast.write().take()
+        {
+            toaster.dismiss(id);
+        }
+        self.undo_removal.set(Some(removal));
+    }
+
     pub fn undo_playlist_removal(mut self) {
-        let Some(removed) = self.undo_removal.write().take() else {
+        let Some(mut removed) = self.undo_removal.write().take() else {
             return;
         };
-        let video_id = &removed.video.id;
+        // Lowest position first, so a run of removals lands back in its old
+        // order. The server restores the same way.
+        removed.entries.sort_by_key(|entry| entry.position);
         let playlist_id = &removed.playlist_id;
         self.edit_viewer(|viewer| {
-            if let Some(playlist) = viewer.playlists.iter_mut().find(|p| p.id == *playlist_id)
-                && !playlist.video_ids.contains(video_id)
-            {
-                playlist.video_ids.insert(
-                    removed.position.min(playlist.video_ids.len()),
-                    video_id.clone(),
-                );
+            if let Some(playlist) = viewer.playlists.iter_mut().find(|p| p.id == *playlist_id) {
+                for entry in &removed.entries {
+                    if !playlist.video_ids.contains(&entry.video_id) {
+                        playlist.video_ids.insert(
+                            entry.position.min(playlist.video_ids.len()),
+                            entry.video_id.clone(),
+                        );
+                    }
+                }
             }
         });
         update_cached(get_playlist, (playlist_id.clone(),), |contents| {
-            if let Some(contents) = contents
-                && !contents.playlist.video_ids.contains(video_id)
-            {
-                contents.playlist.video_ids.insert(
-                    removed.position.min(contents.playlist.video_ids.len()),
-                    video_id.clone(),
-                );
-                contents.videos.insert(
-                    removed.position.min(contents.videos.len()),
-                    removed.video.clone(),
-                );
+            if let Some(contents) = contents {
+                for entry in &removed.entries {
+                    if contents.playlist.video_ids.contains(&entry.video_id) {
+                        continue;
+                    }
+                    contents.playlist.video_ids.insert(
+                        entry.position.min(contents.playlist.video_ids.len()),
+                        entry.video_id.clone(),
+                    );
+                    if let Some(video) = &entry.video {
+                        contents
+                            .videos
+                            .insert(entry.position.min(contents.videos.len()), video.clone());
+                    }
+                }
             }
         });
+        let count = removed.entries.len();
+        let entries = removed
+            .entries
+            .into_iter()
+            .map(|entry| (entry.position, entry.video_id))
+            .collect();
         dioxus::core::spawn_forever(async move {
-            let result = api::set_in_playlist(
-                removed.playlist_id,
-                removed.video.id,
-                true,
-                Some(removed.position),
-            )
-            .await;
+            let result = api::restore_to_playlist(removed.playlist_id, entries).await;
             invalidate(DataChange::Playlists);
             self.show_toast(
-                if result.is_ok() {
-                    "Restored to playlist"
-                } else {
-                    "Could not restore that video"
+                match (result.is_ok(), count) {
+                    (true, _) => "Restored to playlist",
+                    (false, 1) => "Could not restore that video",
+                    (false, _) => "Could not restore those videos",
                 },
                 if result.is_ok() {
                     Color::Success
@@ -827,22 +860,76 @@ impl AppState {
     /// Drop every already-watched video from a playlist. The server decides
     /// which, since it knows what every device has watched; the count comes
     /// back in a toast.
-    pub fn remove_watched_from_playlist(self, playlist_id: &str) {
+    pub fn remove_watched_from_playlist(mut self, playlist_id: &str) {
         let id = playlist_id.to_string();
-        spawn(async move {
-            let result = api::remove_watched_from_playlist(id).await;
+        self.undo_removal.set(None);
+        self.toast_revision += 1;
+        let revision = *self.toast_revision.peek();
+        // The button goes away with the last watched video, so the request
+        // must outlive it.
+        dioxus::core::spawn_forever(async move {
+            let result = api::remove_watched_from_playlist(id.clone()).await;
+            let removed = match result {
+                Ok(removed) if removed.is_empty() => {
+                    invalidate(DataChange::Playlists);
+                    self.show_toast("Nothing watched to remove", Color::Neutral);
+                    return;
+                }
+                Ok(removed) => removed,
+                Err(_) => {
+                    invalidate(DataChange::Playlists);
+                    self.show_toast("Could not remove watched videos", Color::Danger);
+                    return;
+                }
+            };
+            // Take them out of what is on screen now, keeping the videos so
+            // Undo can show them again before the refetch lands.
+            let ids = removed
+                .iter()
+                .map(|(_, video_id)| video_id.clone())
+                .collect::<std::collections::HashSet<_>>();
+            self.edit_viewer(|viewer| {
+                if let Some(playlist) = viewer.playlists.iter_mut().find(|p| p.id == id) {
+                    playlist
+                        .video_ids
+                        .retain(|video_id| !ids.contains(video_id));
+                }
+            });
+            let mut videos = HashMap::new();
+            update_cached(get_playlist, (id.clone(),), |contents| {
+                if let Some(contents) = contents {
+                    contents
+                        .playlist
+                        .video_ids
+                        .retain(|video_id| !ids.contains(video_id));
+                    contents.videos.retain(|video| {
+                        if ids.contains(&video.id) {
+                            videos.insert(video.id.clone(), video.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                }
+            });
             invalidate(DataChange::Playlists);
-            match result {
-                Ok(0) => self.show_toast("Nothing watched to remove", Color::Neutral),
-                Ok(removed) => self.show_toast(
-                    format!(
-                        "Removed {removed} watched {}",
-                        if removed == 1 { "video" } else { "videos" }
-                    ),
-                    Color::Success,
+            let count = removed.len();
+            self.offer_undo(PlaylistRemoval {
+                playlist_id: id,
+                entries: removed
+                    .into_iter()
+                    .map(|(position, video_id)| RemovedEntry {
+                        position,
+                        video: videos.remove(&video_id),
+                        video_id,
+                    })
+                    .collect(),
+                message: format!(
+                    "Removed {count} watched {}",
+                    if count == 1 { "video" } else { "videos" }
                 ),
-                Err(_) => self.show_toast("Could not remove watched videos", Color::Danger),
-            }
+                revision,
+            });
         });
     }
 

@@ -284,7 +284,7 @@ fn ToasterBridge() -> Element {
 
     rsx! {
         if let Some(removed) = app_state.undo_removal.read().as_ref() {
-            UndoRemovalToast { key: "{removed.playlist_id}:{removed.video.id}" }
+            UndoRemovalToast { key: "{removed.revision}", message: removed.message.clone() }
         }
     }
 }
@@ -292,7 +292,7 @@ fn ToasterBridge() -> Element {
 /// ToastOptions in g3-ui 0.6 cannot carry an action. Keep this action-bearing
 /// toast in the app's bridge so it survives the card and page that opened it.
 #[component]
-fn UndoRemovalToast() -> Element {
+fn UndoRemovalToast(message: String) -> Element {
     let mut app_state = use_context::<AppState>();
     let open = use_signal(|| true);
 
@@ -300,7 +300,7 @@ fn UndoRemovalToast() -> Element {
         g3_ui::Toast {
             open,
             class: "tawny-undo-toast",
-            message: "Removed from playlist",
+            message,
             duration: g3_ui::ToastDuration::Long,
             on_dismiss: move |_| app_state.undo_removal.set(None),
             action: rsx! {

@@ -157,13 +157,28 @@ pub async fn set_in_playlist(
     state: dioxus::fullstack::extract::State<crate::server::AppServerState>,
     owner: crate::auth::Owner
 )]
-pub async fn remove_watched_from_playlist(playlist_id: String) -> Result<usize> {
+pub async fn remove_watched_from_playlist(playlist_id: String) -> Result<Vec<(usize, String)>> {
     let done = state
         .remove_watched_from_playlist(&owner.0, &playlist_id)
         .await
         .map_err(server_error)?;
     state.note_change(&owner.0, LibraryChange::Playlists);
     Ok(done)
+}
+
+/// Undo for a removal: put the videos back at the positions given.
+#[post(
+    "/api/v1/playlists/restore",
+    state: dioxus::fullstack::extract::State<crate::server::AppServerState>,
+    owner: crate::auth::Owner
+)]
+pub async fn restore_to_playlist(playlist_id: String, entries: Vec<(usize, String)>) -> Result<()> {
+    state
+        .restore_to_playlist(&owner.0, &playlist_id, entries)
+        .await
+        .map_err(server_error)?;
+    state.note_change(&owner.0, LibraryChange::Playlists);
+    Ok(())
 }
 
 #[post(
