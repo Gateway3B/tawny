@@ -349,6 +349,49 @@ against under 30 ms on the native side's page, which runs no Rust.
 - The x86_64 NDK wrapper needed the same fix as the arm64 one
   (`--rsp-quoting=windows`, the `.orig` beside it).
 
+### Cold start: where the time goes (first pass)
+
+Measured with the page's own timeline (navigation, resources, the first
+card's largest-contentful-paint) against the device clock at launch, and a
+DevTools trace and CPU profile of a cold page load (a measuring build holds
+the first page with `DIOXUS_HOSTED_HOLD_ENTER_MS` so DevTools can attach to
+the fresh renderer first).
+
+- **Before the page: the same in both builds.** About 0.5 s from the process
+  starting to Rust's `main` (Android loading the 20 MB `libmain.so`), 25–40 ms
+  of Rust setup, then the WebView starting; the page's clock starts about
+  1.05 s after launch either way. Nothing hosted-specific to win there.
+- **In the page: the whole difference.** Hosted, the wasm has to load and run
+  the app's first work (session check, cache reads, the first render) on the
+  page's main thread. Native, that work runs in Rust while the WebView is still
+  starting, so its page only has to draw. On a quiet emulator the first card
+  painted about 200 ms later hosted (about 640 against 440 ms into the page).
+- **Compiling the wasm is not it:** 6 ms for 3.3 MB (V8 compiles each
+  function when it first runs). Neither is IndexedDB itself: its store opens in
+  20 ms. Its answers wait behind the page's main thread.
+
+Fixed in this pass:
+
+- **The host answers the launch with the page itself**, not a redirect to it:
+  25–75 ms. The page moves its address to `/` before the app reads it.
+- **The wasm downloads with the page** (a preload), not after the loader
+  script has run: it starts about 45 ms sooner.
+- **IndexedDB's store opens at once**, in parallel with the wasm.
+- **g3-cache kept restarting every read on a cold start**: confirming the
+  owner the store already held started a new generation, discarding the reads
+  already restoring, and the screens waited for the store to be checked again.
+  It now keeps them (both builds).
+- **Tawny fetched the first screen twice**: after the session check it
+  invalidated every read, even for the account the device already knew. Now
+  only for a different account or a new guest (both builds).
+
+Not settled: the end-to-end number. This emulator slowed down over the
+session (the native build alone went from 1.5 to 3.4 s to the first card), so
+its cold starts no longer compare. The next numbers come from the phone. What
+is left is the page's own startup work; the next lever is to have the host
+answer the first screen's cached reads (from the native cache it already has)
+instead of the page's IndexedDB.
+
 ## Open native issues
 
 Seen on the native Android build during the November 2026 measurements.

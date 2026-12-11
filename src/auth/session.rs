@@ -100,9 +100,20 @@ pub fn use_session_provider() -> Session {
             loop {
                 match connect().await {
                     Ok(account) => {
+                        // The account the device already knew: the reads that
+                        // started before this answer came back are its own, and
+                        // already restoring or fetching. Starting them all over
+                        // would throw that away and ask the server twice, and on
+                        // a cold start it is most of the wait for the first
+                        // screen. Another account, or a new guest, refetches.
+                        let known = remembered_account()
+                            .await
+                            .is_some_and(|remembered| remembered.id == account.id);
                         remember_account(&account);
                         session.adopt(account);
-                        g3_cache::invalidate_all_cached();
+                        if !known {
+                            g3_cache::invalidate_all_cached();
+                        }
                         return;
                     }
                     Err(ConnectError::Unreachable(error)) => {
