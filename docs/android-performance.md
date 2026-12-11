@@ -392,6 +392,38 @@ is left is the page's own startup work; the next lever is to have the host
 answer the first screen's cached reads (from the native cache it already has)
 instead of the page's IndexedDB.
 
+## December 11, 2026: the hosted prototype on the OnePlus
+
+The phone settles what the emulator could not. arm64 release builds of the
+same commits (fork `adee2a609`, g3-cache `b85b26a`, Tawny `b66e38f`):
+`net.gateway3.tawnyhosted` (`dx build --android --hosted`) and
+`net.gateway3.tawnymeasure` (the native build), the release server on 8085
+over `adb reverse`, the same account and feed (identical first cards, filter
+on All). Builds alternated in every round.
+
+| | Native | Hosted |
+| --- | --- | --- |
+| Launch to the first card painted (median of 15, page clock) | 826 ms | 928 ms |
+| Cold start, polled as on December 10 (two rounds of 5) | 928 / 909 ms | 972 / 990 ms |
+| Swipe a card (Play next) | 90 | 7 |
+| Actions sheet | 141 | 93 |
+| Open the player | 182 ms, 29 dropped | 136 ms, 28 dropped |
+| Subscriptions tab | 134 ms, 25 dropped | 95 ms, 20 dropped |
+| Fling the feed, dropped frames at 120 Hz | 15 | 15 |
+
+Interactions are medians of 14, release to result in ms.
+
+- **Phase 1's gates pass.** The phone keeps its lead: hosted is faster at
+  every interaction, with the same or fewer dropped frames. Cold start is
+  within 150 ms of native (+44 to +102 ms; it was about +210 ms on December
+  10). Video plays through the host: 1080p, 24.7 s of playback in 25 s, no
+  stalls, 40 s buffered ahead.
+- **The page starts sooner hosted** (572 against 610 ms after launch); the
+  remaining gap is the page's own startup work in wasm (364 against 152 ms
+  from the page's start to the first card).
+- **Opening the player** was slower hosted only on the emulator; on the phone
+  it is 46 ms faster.
+
 ## Open native issues
 
 Seen on the native Android build during the November 2026 measurements.
