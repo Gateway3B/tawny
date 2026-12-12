@@ -462,9 +462,9 @@ host (`src/host.rs`, `/__tawny/...`), as async calls it awaits
   to the device and back works.
 - **App updates:** the host checks GitHub and runs download and install; the
   page shows the native card's words.
-- **Run in the WebView (experimental):** a per-device setting in both builds'
-  Settings, from the next launch. Off by default; a test build can start on
-  (`TAWNY_HOSTED_DEFAULT=on`).
+- **Run in the WebView:** was a per-device setting while hosted was
+  experimental; since 2026-12-12 every release is hosted and the setting is
+  gone.
 
 Seen while testing, not hosted-specific: a server on `127.0.0.1` shares its
 session cookie with the device backend (cookies ignore ports), so moving to

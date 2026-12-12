@@ -45,14 +45,17 @@ workflow runs on the tag.
 
    ```bash
    just backend-android --release --abi arm64-v8a
-   dx bundle --android --release --no-default-features --fullstack false      --package-types apk --target aarch64-linux-android
+   dx bundle --android --release --hosted --no-default-features --fullstack false      --package-types apk --target aarch64-linux-android
    just backend-desktop --release
-   dx bundle --desktop --release --no-default-features --fullstack false      --package-types nsis --package-types updater
+   dx bundle --desktop --release --hosted --no-default-features --fullstack false      --package-types nsis --package-types updater
    ```
 
    and copies them in as `Tawny_<x.y.z>.apk`, `Tawny_<x.y.z>_x64-setup.exe`
    and `Tawny_<x.y.z>_x64-setup.zip` (the `updater` package type wraps the
-   installer in that zip). Gradle packages the Android backend from the
+   installer in that zip). Both apps are hosted: the web build runs in the
+   WebView beside a native host ([mobile.md](mobile.md#hosted-mode)). Each
+   app's page is also zipped, as `Tawny_<x.y.z>_page-android.zip` and
+   `_page-windows.zip`, for over-the-air page updates (below). Gradle packages the Android backend from the
    localstreams module's `jniLibs`; the installer takes the Windows one from
    `target/device-backend/` through `[bundle] resources` in `Dioxus.toml`.
    The Android bundle starts from a fresh Gradle project (dx's reused one
@@ -70,7 +73,7 @@ workflow runs on the tag.
    which runs:
 
    ```bash
-   node ../releases/scripts/publish-local.mjs --repo Gateway3B/tawny --manifest asset      --app tawny --name Tawny --version <x.y.z>      --key ~/.g3-release/tawny-updater.key --public-key src/updater.rs      --file android=<folder>/Tawny_<x.y.z>.apk      --file windows-x86_64-nsis=<folder>/Tawny_<x.y.z>_x64-setup.zip      --attach <folder>/Tawny_<x.y.z>_x64-setup.exe      --source Gateway3B/tawny@<HEAD> --notes @<notes.md>
+   node ../releases/scripts/publish-local.mjs --repo Gateway3B/tawny --manifest asset      --app tawny --name Tawny --version <x.y.z>      --key ~/.g3-release/tawny-updater.key --public-key src/updater.rs      --file android=<folder>/Tawny_<x.y.z>.apk      --file windows-x86_64-nsis=<folder>/Tawny_<x.y.z>_x64-setup.zip      --attach <folder>/Tawny_<x.y.z>_x64-setup.exe      --page android=<folder>/Tawny_<x.y.z>_page-android.zip      --page windows=<folder>/Tawny_<x.y.z>_page-windows.zip      --page-abi <dioxus-hosted's pages::ABI>      --source Gateway3B/tawny@<HEAD> --notes @<notes.md>
    ```
 
    It first runs `scripts/release-check.mjs`, which refuses a folder with a
@@ -88,6 +91,28 @@ first launch (see [mobile.md](mobile.md#the-backend-address)).
 A dev APK built this way is debug-signed (the workstation's
 `~/.android/debug.keystore`), so it installs over `dx serve` and `adb`
 builds, but not over a release-keystore build, and the other way round.
+
+## Page updates over the air
+
+Each release lists its pages under `pages` in `latest.json`. An installed
+app checks for an app update, and then for a page it can run: one built for
+its page-host protocol (`abi`), for hosts at least as new as `host_min`, and
+newer than the page it has. It downloads that page, checks it against the
+release key, and serves it from its next launch without asking. A page that
+never finishes its first render is dropped after two launches, and the
+bundled page comes back. A release's own pages name its version as
+`host_min`, so they reach only installs of that version.
+
+To ship a change to the page alone (no new host route, `#[host]` function,
+plugin or native library), raise the version, run `just release-build`, then:
+
+```bash
+just publish-page <x.y.z> <folder> <notes.md>      # --dry-run to check first
+```
+
+This publishes the release `page-v<x.y.z>` with only the two pages, for
+installs of the current release; their APK and installer stay as they are.
+Every later release must be newer than that page.
 
 ## The release key
 

@@ -1,4 +1,6 @@
-// Builds the release files for `just publish` (docs/releases.md):
+// Builds the release files for `just publish` (docs/releases.md), all hosted
+// (the web build in the WebView beside a native host), with each platform's
+// page zipped beside them for over-the-air page updates:
 //
 //   node scripts/release-build.mjs <version> <folder> [--android-only | --windows-only]
 //
@@ -70,6 +72,19 @@ function one(dir, test, what) {
   return found[0];
 }
 
+/**
+ * The page the last hosted build bundled, zipped as the over-the-air page for
+ * `target`'s hosts (`just publish` lists it under `pages`). Each platform
+ * builds the page with its own features, so it is zipped right after its build.
+ */
+function zipPage(target) {
+  run(process.execPath, [
+    join(root, "..", "releases", "scripts", "page-archive.mjs"),
+    join(root, "target", "dx", "tawny", "release", "web-hosted", "public"),
+    join(folder, `Tawny_${version}_page-${target}.zip`),
+  ]);
+}
+
 const bundles = join(root, "target", "release-bundles");
 mkdirSync(folder, { recursive: true });
 
@@ -97,6 +112,7 @@ if (!windowsOnly) {
     "bundle",
     "--android",
     "--release",
+    "--hosted",
     "--no-default-features",
     "--fullstack",
     "false",
@@ -117,6 +133,7 @@ if (!windowsOnly) {
     console.error(`${apk}: ${problems.join("; ")}`);
     process.exit(1);
   }
+  zipPage("android");
 }
 
 if (!androidOnly) {
@@ -127,6 +144,7 @@ if (!androidOnly) {
     "bundle",
     "--desktop",
     "--release",
+    "--hosted",
     "--no-default-features",
     "--fullstack",
     "false",
@@ -156,6 +174,7 @@ if (!androidOnly) {
     one(out, (name) => name.endsWith("-setup.zip"), "updater archive"),
     join(folder, `Tawny_${version}_x64-setup.zip`),
   );
+  zipPage("windows");
 }
 
 if (!androidOnly && !windowsOnly) {

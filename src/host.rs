@@ -1,30 +1,9 @@
-//! Hosted mode (experimental): the web build runs in the WebView and this process is its
-//! host (the Dioxus fork's `G3-WASM-WEBVIEW.md`). Built only with `dx build --hosted` for
-//! Android, iOS or Windows; the plain native builds are unchanged.
+//! Hosted mode: the web build runs in the WebView and this process is its host (the Dioxus
+//! fork's `G3-WASM-WEBVIEW.md`). Every app build is hosted (`dx build --hosted` for Android, iOS
+//! or Windows); a build without `--hosted` runs the native UI, for development only.
 //!
 //! The host serves the page, proxies the backend, and runs the page's plugin calls and
 //! Tawny's own routes. On iOS, as in its native build, there is no on-phone resolving or export.
-
-/// Whether this launch runs hosted: the "Run in the WebView" setting (`tawny.hosted` in the
-/// key-value store), so one APK runs either way.
-pub fn enabled() -> bool {
-    match g3_native_plugins::KeyValueStore::new().get(HOSTED_KEY) {
-        Ok(Some(value)) => value == "on",
-        Ok(None) => default_on(),
-        Err(error) => {
-            eprintln!("tawny: could not read {HOSTED_KEY}: {error}");
-            default_on()
-        }
-    }
-}
-
-/// Off unless the device turns it on in Settings; a test build can start on
-/// (`TAWNY_HOSTED_DEFAULT=on` at build time).
-fn default_on() -> bool {
-    option_env!("TAWNY_HOSTED_DEFAULT") == Some("on")
-}
-
-use crate::components::settings::HOSTED_KEY;
 
 pub fn launch() -> ! {
     // The app id (which fixes the page's port and storage) is the bundle id dx builds in, and

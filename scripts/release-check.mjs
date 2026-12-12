@@ -49,13 +49,19 @@ export function apkProblems(entries) {
   if (abis.length === 0) {
     return ["it has no lib/<abi>/libmain.so: not a Tawny APK"];
   }
-  return abis
-    .filter((abi) => !entries.includes(`lib/${abi}/libtawny_backend.so`))
-    .map(
-      (abi) =>
-        `it has no lib/${abi}/libtawny_backend.so: "On this device" would not work. ` +
-        `Build it with \`just backend-android --release --abi ${abi}\` before \`dx bundle\`.`,
-    );
+  // Every release is hosted: the page rides in the APK.
+  const page = entries.includes("assets/www/index.html")
+    ? []
+    : ["it has no assets/www/index.html: not a hosted build (`dx bundle --hosted`)"];
+  return page.concat(
+    abis
+      .filter((abi) => !entries.includes(`lib/${abi}/libtawny_backend.so`))
+      .map(
+        (abi) =>
+          `it has no lib/${abi}/libtawny_backend.so: "On this device" would not work. ` +
+          `Build it with \`just backend-android --release --abi ${abi}\` before \`dx bundle\`.`,
+      ),
+  );
 }
 
 /** Every problem with the release folder; empty when it can be published. */
@@ -65,6 +71,8 @@ export function releaseProblems(version, folder) {
     apk: join(folder, `Tawny_${version}.apk`),
     installer: join(folder, `Tawny_${version}_x64-setup.exe`),
     updater: join(folder, `Tawny_${version}_x64-setup.zip`),
+    androidPage: join(folder, `Tawny_${version}_page-android.zip`),
+    windowsPage: join(folder, `Tawny_${version}_page-windows.zip`),
   };
   for (const path of Object.values(files)) {
     if (!existsSync(path)) {

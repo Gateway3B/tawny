@@ -6,6 +6,8 @@ import { test } from "node:test";
 
 import { apkProblems, releaseProblems, zipEntries } from "./release-check.mjs";
 
+const WWW = "assets/www/index.html";
+
 /** A zip of empty, stored files: enough for the central directory. */
 function zip(names, comment = "") {
   const locals = [];
@@ -47,10 +49,15 @@ test("refuses what is not a zip", () => {
 
 test("an APK needs the backend beside the app for each ABI", () => {
   assert.deepEqual(
-    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so"]),
+    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so", WWW]),
     [],
   );
+  assert.match(
+    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so"])[0],
+    /hosted/,
+  );
   const problems = apkProblems([
+    WWW,
     "lib/arm64-v8a/libmain.so",
     "lib/arm64-v8a/libtawny_backend.so",
     "lib/x86_64/libmain.so",
@@ -59,24 +66,26 @@ test("an APK needs the backend beside the app for each ABI", () => {
   assert.match(problems[0], /lib\/x86_64\/libtawny_backend\.so/);
   // 0.1.7's APK: Chaquopy's libraries and the app, no backend.
   assert.equal(
-    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libpython3.13.so"]).length,
+    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libpython3.13.so", WWW]).length,
     1,
   );
 });
 
-test("a release folder needs all three files and a complete APK", () => {
+test("a release folder needs all five files and a complete APK", () => {
   const folder = mkdtempSync(join(tmpdir(), "tawny-release-"));
   try {
-    assert.equal(releaseProblems("1.2.3", folder).length, 3);
+    assert.equal(releaseProblems("1.2.3", folder).length, 5);
     writeFileSync(join(folder, "Tawny_1.2.3_x64-setup.exe"), "");
     writeFileSync(join(folder, "Tawny_1.2.3_x64-setup.zip"), "");
-    writeFileSync(join(folder, "Tawny_1.2.3.apk"), zip(["lib/arm64-v8a/libmain.so"]));
+    writeFileSync(join(folder, "Tawny_1.2.3_page-android.zip"), "");
+    writeFileSync(join(folder, "Tawny_1.2.3_page-windows.zip"), "");
+    writeFileSync(join(folder, "Tawny_1.2.3.apk"), zip(["lib/arm64-v8a/libmain.so", WWW]));
     const problems = releaseProblems("1.2.3", folder);
     assert.equal(problems.length, 1);
     assert.match(problems[0], /libtawny_backend\.so/);
     writeFileSync(
       join(folder, "Tawny_1.2.3.apk"),
-      zip(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so"]),
+      zip(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so", WWW]),
     );
     assert.deepEqual(releaseProblems("1.2.3", folder), []);
   } finally {

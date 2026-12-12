@@ -1,3 +1,10 @@
+// A host build serves the web build's `App` in its WebView and never renders its own, so the
+// assets only `App` links are unused there.
+#![cfg_attr(
+    feature = "hosted-host",
+    allow(dead_code, reason = "A host build never renders its own App.")
+)]
+
 use crate::{
     components::{
         AppOverlays, AppShell, ChannelDetail, Downloads, Explore, Feed, HistoryPage,
@@ -38,7 +45,10 @@ const FAVICON_SVG: Asset = asset!("/assets/favicon.svg");
 /// The head of the native WebView's first page, so the first paint is already
 /// styled and in the theme's colors (see [`g3_ui::NativeHead`]). The theme is
 /// the automatic one: the saved appearance is not known until after launch.
-#[cfg(any(feature = "desktop", feature = "mobile"))]
+#[cfg(all(
+    any(feature = "desktop", feature = "mobile"),
+    not(feature = "hosted-host")
+))]
 pub fn native_head() -> String {
     g3_ui::NativeHead::new()
         .theme(&tawny_theme(Appearance::Auto))

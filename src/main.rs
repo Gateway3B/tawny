@@ -68,12 +68,17 @@ mod updater;
 
 mod youtube_links;
 
+#[cfg(not(feature = "hosted-host"))]
 use app::App;
 // Both features re-export the same `dioxus-desktop` crate.
-#[cfg(all(feature = "desktop", not(feature = "mobile")))]
+#[cfg(all(
+    feature = "desktop",
+    not(feature = "mobile"),
+    not(feature = "hosted-host")
+))]
 use dioxus::desktop::Config as NativeConfig;
 
-#[cfg(feature = "mobile")]
+#[cfg(all(feature = "mobile", not(feature = "hosted-host")))]
 use dioxus::mobile::Config as NativeConfig;
 
 #[cfg(feature = "server")]
@@ -103,12 +108,18 @@ fn main() {
     #[cfg(any(feature = "desktop", feature = "mobile"))]
     updater::configure();
 
-    // Hosted mode: the web build in the WebView, with this process as its host.
+    // Hosted mode, as every release builds: the web build in the WebView, with this process
+    // as its host.
     #[cfg(feature = "hosted-host")]
-    if host::enabled() {
-        host::launch();
-    }
+    host::launch();
 
+    // The native UI, for builds made without `--hosted`.
+    #[cfg(not(feature = "hosted-host"))]
+    launch_native();
+}
+
+#[cfg(not(any(feature = "server", feature = "hosted-host")))]
+fn launch_native() {
     #[cfg(any(feature = "desktop", feature = "mobile"))]
     let config = NativeConfig::new().with_custom_head(app::native_head());
 

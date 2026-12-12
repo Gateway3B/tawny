@@ -105,34 +105,34 @@ Before a first store submission:
   activity), leave the app in the background for several minutes and resume,
   and select text in a release build.
 
-## Hosted mode (experimental)
+## Hosted mode
 
-The hosted build runs the web build inside the WebView, served by a native
+Every app build is hosted: it runs the web build inside the WebView, served by a native
 host in the app. The design is the Dioxus fork's `G3-WASM-WEBVIEW.md`; the
 numbers are in [android-performance.md](android-performance.md). It needs the
 fork's `dx`.
 
 ```bash
 # On a device or emulator, with the page hot-reloading:
-TAWNY_HOSTED_DEFAULT=on SERVER_URL=http://127.0.0.1:8085 \
+SERVER_URL=http://127.0.0.1:8085 \
   dx serve --android --hosted --device emulator-5554
 # An installable build with the page bundled:
-TAWNY_HOSTED_DEFAULT=on dx build --android --hosted --release
+dx build --android --hosted --release
 
 # iOS simulator (macOS), the same two ways:
-TAWNY_HOSTED_DEFAULT=on SERVER_URL=http://127.0.0.1:8085 \
+SERVER_URL=http://127.0.0.1:8085 \
   dx serve --ios --hosted
-TAWNY_HOSTED_DEFAULT=on dx build --ios --hosted --release
+dx build --ios --hosted --release
 # An iPhone loads the page from this Mac over the local network:
-TAWNY_HOSTED_DEFAULT=on SERVER_URL=http://<this Mac's address>:8085 \
+SERVER_URL=http://<this Mac's address>:8085 \
   dx serve --ios --hosted --device <name> --addr 0.0.0.0
 ```
 
 - Under `dx serve`, RSX edits hot-reload on the device and a Rust edit
   rebuilds and reloads the page. Code behind `hosted-host` (`src/host.rs`) is
   built once: restart `dx serve` after changing it.
-- `TAWNY_HOSTED_DEFAULT=on` makes hosted the default; otherwise it is the
-  per-device setting "Run in the WebView". `SERVER_URL` is the backend, which
+- A build without `--hosted` runs the native UI, for development only;
+  releases are always hosted. `SERVER_URL` is the backend, which
   the device must reach (`adb reverse tcp:8085 tcp:8085` for one on this
   machine).
 - Pass `--device` when more than one device is attached.

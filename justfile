@@ -151,11 +151,18 @@ release-build version dir *flags:
     node scripts/release-build.mjs {{version}} "{{dir}}" {{flags}}
 
 # Publish a release to Gateway3B/tawny from a folder holding
-# Tawny_<version>.apk, Tawny_<version>_x64-setup.exe and
-# Tawny_<version>_x64-setup.zip, built from HEAD (`just release-build`).
-# Checks the folder first. Needs ../releases and
-# ~/.g3-release/tawny-updater.key. Pass --dry-run to check without
-# publishing. See docs/releases.md.
+# Tawny_<version>.apk, Tawny_<version>_x64-setup.exe,
+# Tawny_<version>_x64-setup.zip and the pages Tawny_<version>_page-android.zip
+# and _page-windows.zip, built from HEAD (`just release-build`). Checks the
+# folder first. Needs ../releases and ~/.g3-release/tawny-updater.key. Pass
+# --dry-run to check without publishing. See docs/releases.md.
 publish version dir notes *flags:
     node scripts/release-check.mjs {{version}} "{{dir}}"
-    node ../releases/scripts/publish-local.mjs --repo Gateway3B/tawny --manifest asset --app tawny --name Tawny --version {{version}} --key "{{home_directory()}}/.g3-release/tawny-updater.key" --public-key src/updater.rs --file "android={{dir}}/Tawny_{{version}}.apk" --file "windows-x86_64-nsis={{dir}}/Tawny_{{version}}_x64-setup.zip" --attach "{{dir}}/Tawny_{{version}}_x64-setup.exe" --source "Gateway3B/tawny@{{`git rev-parse HEAD`}}" "--notes=@{{notes}}" {{flags}}
+    node ../releases/scripts/publish-local.mjs --repo Gateway3B/tawny --manifest asset --app tawny --name Tawny --version {{version}} --key "{{home_directory()}}/.g3-release/tawny-updater.key" --public-key src/updater.rs --file "android={{dir}}/Tawny_{{version}}.apk" --file "windows-x86_64-nsis={{dir}}/Tawny_{{version}}_x64-setup.zip" --attach "{{dir}}/Tawny_{{version}}_x64-setup.exe" --page "android={{dir}}/Tawny_{{version}}_page-android.zip" --page "windows={{dir}}/Tawny_{{version}}_page-windows.zip" --page-abi {{`node ../releases/scripts/page-abi.mjs .`}} --source "Gateway3B/tawny@{{`git rev-parse HEAD`}}" "--notes=@{{notes}}" {{flags}}
+
+# Publish only the pages in a release folder (`just release-build` at a raised
+# version) for the hosts of the current release, which install them over the
+# air at their next launch. Only for a change to the page: no new host route,
+# #[host] function, plugin or native library. See docs/releases.md.
+publish-page version dir notes *flags:
+    node ../releases/scripts/publish-local.mjs --repo Gateway3B/tawny --manifest asset --app tawny --name Tawny --version {{version}} --key "{{home_directory()}}/.g3-release/tawny-updater.key" --public-key src/updater.rs --page-only --page "android={{dir}}/Tawny_{{version}}_page-android.zip" --page "windows={{dir}}/Tawny_{{version}}_page-windows.zip" --page-abi {{`node ../releases/scripts/page-abi.mjs .`}} --source "Gateway3B/tawny@{{`git rev-parse HEAD`}}" "--notes=@{{notes}}" {{flags}}
