@@ -81,6 +81,14 @@ mod hosted {
         let Some(current) = view() else {
             return rsx! {};
         };
+        // The page can be newer than the app around it once one has arrived
+        // over the air, and nothing else on screen says that it has.
+        let page = env!("CARGO_PKG_VERSION");
+        let label = if page == current.version {
+            format!("Tawny {}", current.version)
+        } else {
+            format!("Tawny {} · page {page}", current.version)
+        };
 
         rsx! {
             Card { title: "App updates",
@@ -89,7 +97,7 @@ mod hosted {
                         Item {
                             wrap: true,
                             start: rsx! { RefreshCw { size: 18 } },
-                            label: "Tawny {current.version}",
+                            label: "{label}",
                             description: "{current.description}",
                         }
                     }

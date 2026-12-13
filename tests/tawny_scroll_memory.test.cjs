@@ -80,3 +80,74 @@ test("scroll memory measures only card-tree changes, not player and refresh text
   mutated([{ target: scroller, addedNodes: [], removedNodes: [page] }]);
   assert.ok(reads > 0, "removing an ancestor of cards also restores the anchor");
 });
+
+test("a card pushed out of the loaded pages is stood in for by the card above it", () => {
+  const script = fs.readFileSync(path.join(__dirname, "../assets/tawny_scroll_memory.js"), "utf8");
+  const listeners = new Map();
+  let mutated;
+  class Element {
+    nodeType = 1;
+    scrollTop = 0;
+    clientTop = 0;
+    offsetHeight = 200;
+    layoutY = 0;
+    dataset = {};
+    get offsetTop() {
+      return this.layoutY;
+    }
+    toggleAttribute() {}
+    contains() {
+      return true;
+    }
+    matches(selector) {
+      return selector === "[data-scroll-anchor]";
+    }
+    querySelector() {
+      return null;
+    }
+  }
+  const card = (id, y) => {
+    const element = new Element();
+    element.dataset.scrollAnchor = id;
+    element.layoutY = y;
+    return element;
+  };
+  // Far down: the reader is on `last`, the final card loaded, with `before`
+  // above it.
+  const earlier = card("before", 1000);
+  const last = card("last", 1200);
+  let drawn = [earlier, last];
+  const scroller = new Element();
+  scroller.matches = (selector) => selector === ".g3-content-scroll";
+  scroller.scrollTop = 1250;
+  scroller.querySelectorAll = () => drawn;
+  scroller.querySelector = (selector) =>
+    drawn.find(
+      (element) => selector === `[data-scroll-anchor="${element.dataset.scrollAnchor}"]`,
+    ) ?? null;
+  const document = {
+    body: {},
+    documentElement: { dataset: {} },
+    querySelector: () => scroller,
+    addEventListener: (name, listener) => listeners.set(name, listener),
+  };
+  vm.runInNewContext(script.replace("__PATH__", '"/"'), {
+    window: {},
+    document,
+    Element,
+    CSS: { escape: (value) => value },
+    MutationObserver: class {
+      constructor(callback) {
+        mutated = callback;
+      }
+      observe() {}
+    },
+  });
+  listeners.get("scroll")({ target: scroller });
+  // New uploads on top: `last` moves on to a page not loaded yet, and
+  // `before` is pushed 300 down.
+  drawn = [earlier];
+  earlier.layoutY = 1300;
+  mutated([{ target: scroller, addedNodes: [], removedNodes: [last] }]);
+  assert.equal(scroller.scrollTop, 1550, "the view follows the card above the one that left");
+});

@@ -35,6 +35,8 @@ if (!window[key]) {
     element.scrollTop = top;
     corrected.set(element, element.scrollTop);
   };
+  // How many cards above the anchor are kept as stand-ins for it.
+  const BEFORE_ANCHOR = 12;
   // The first card still showing at the top. Cards are in reading order, so
   // their bottoms never decrease, and a binary search reads a few boxes
   // rather than every card above the fold on every scroll event.
@@ -52,16 +54,31 @@ if (!window[key]) {
     }
     const card = cards[low];
     if (!card) return null;
-    return { id: card.dataset.scrollAnchor, offset: topWithin(card, element) - element.scrollTop };
+    const place = (node) => ({
+      id: node.dataset.scrollAnchor,
+      offset: topWithin(node, element) - element.scrollTop,
+    });
+    // The cards just above it as well, nearest first. Far down the feed the
+    // anchor sits near the end of the pages loaded so far, and new uploads
+    // on top push every card down a few places: enough to move it into a
+    // page that is not loaded, where it is drawn nowhere and the view was
+    // left to slide. The cards before it are pushed less far.
+    const before = [];
+    for (let index = low - 1; index >= 0 && before.length < BEFORE_ANCHOR; index -= 1) {
+      before.push(place(cards[index]));
+    }
+    return { ...place(card), before };
   };
-  // How far the view must move to put the anchor back where it sat. Null
-  // while the anchor is not drawn: a refetch can draw the page a card moved
-  // to a moment after the page it left.
+  // How far the view must move to put the anchor back where it sat, or the
+  // nearest card above it that is still drawn. Null while none is: a refetch
+  // can draw the page a card moved to a moment after the page it left.
   const anchorShift = (element) => {
     if (!anchor) return null;
-    const card = element.querySelector(`[data-scroll-anchor="${CSS.escape(anchor.id)}"]`);
-    if (!card) return null;
-    return topWithin(card, element) - element.scrollTop - anchor.offset;
+    for (const reference of [anchor, ...(anchor.before ?? [])]) {
+      const card = element.querySelector(`[data-scroll-anchor="${CSS.escape(reference.id)}"]`);
+      if (card) return topWithin(card, element) - element.scrollTop - reference.offset;
+    }
+    return null;
   };
   const remember = (element) => {
     if (following) anchor = anchorOf(element);
