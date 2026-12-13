@@ -449,7 +449,8 @@ impl AppState {
         active.progress_seconds = seconds;
         // Treated as watched once it is effectively over, which is what the
         // card's progress bar and the "hide watched" filter both key on.
-        let became_watched = !active.watched && active.is_effectively_over(seconds);
+        let became_watched =
+            !active.watched && active.is_watched_at(seconds, &self.active_sponsor_segments.peek());
         if became_watched {
             active.watched = true;
         }

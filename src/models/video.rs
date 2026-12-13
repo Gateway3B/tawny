@@ -121,6 +121,16 @@ impl Video {
         self.duration_seconds > 0 && seconds + 15 >= self.duration_seconds
     }
 
+    /// [`Self::is_effectively_over`], or past the point where SponsorBlock says
+    /// the content stops and a sponsor read or the end cards take over: sitting
+    /// through those is not what makes a video watched.
+    pub fn is_watched_at(&self, seconds: u64, segments: &[SponsorSegment]) -> bool {
+        self.is_effectively_over(seconds)
+            || content_end_seconds(self.duration_seconds, segments)
+                // Progress arrives in whole seconds, rounded down.
+                .is_some_and(|end| seconds as f64 + 1.0 >= end)
+    }
+
     /// `published_at` for a date known only roughly, at `timestamp`: see
     /// [`APPROXIMATE_MARK`].
     #[cfg_attr(

@@ -270,9 +270,102 @@ impl SponsorBlockSettings {
     }
 }
 
+/// How far from the very end a segment may stop and still count as the end:
+/// the same allowance [`Video::is_effectively_over`] gives, because SponsorBlock
+/// submissions and YouTube's reported length rarely agree to the second.
+const TRAILING_SLACK_SECONDS: f64 = 15.0;
+
+/// How far apart two segments may be and still read as one stretch, say a
+/// sponsor read running straight into the end cards.
+const ADJOINING_GAP_SECONDS: f64 = 2.0;
+
+impl SponsorCategory {
+    /// Whether this category, at the end of a video, is something a viewer can
+    /// skip without having missed anything: what comes after the content.
+    fn ends_the_content(self) -> bool {
+        matches!(
+            self,
+            Self::Sponsor | Self::SelfPromo | Self::Interaction | Self::Outro
+        )
+    }
+}
+
+/// Where a video's own content ends, when SponsorBlock says the last stretch
+/// is a sponsor read, a plug or the end cards: the start of that stretch,
+/// walked back through segments that run into one another.
+///
+/// `None` when nothing trails the video, so the caller falls back to the
+/// length alone. Segments that end nowhere near this video's length - such as
+/// another video's, still held while this one's are fetched - say nothing.
+pub fn content_end_seconds(duration_seconds: u64, segments: &[SponsorSegment]) -> Option<f64> {
+    if duration_seconds == 0 {
+        return None;
+    }
+    let duration = duration_seconds as f64;
+    let mut end = duration;
+    let mut reach = TRAILING_SLACK_SECONDS;
+    while let Some(start) = segments
+        .iter()
+        .filter(|segment| segment.category.ends_the_content())
+        .filter(|segment| segment.start_seconds < end && segment.end_seconds + reach >= end)
+        .map(|segment| segment.start_seconds)
+        .min_by(f64::total_cmp)
+    {
+        end = start.max(0.0);
+        reach = ADJOINING_GAP_SECONDS;
+    }
+    (end < duration).then_some(end)
+}
+
 #[cfg(test)]
 mod sponsor_tests {
     use super::*;
+
+    fn segment(category: SponsorCategory, start_seconds: f64, end_seconds: f64) -> SponsorSegment {
+        SponsorSegment {
+            uuid: String::new(),
+            category,
+            start_seconds,
+            end_seconds,
+            locked: false,
+            votes: 0,
+        }
+    }
+
+    #[test]
+    fn the_content_ends_where_the_trailing_outro_begins() {
+        let outro = [segment(SponsorCategory::Outro, 580.0, 600.0)];
+        assert_eq!(content_end_seconds(600, &outro), Some(580.0));
+        assert_eq!(content_end_seconds(600, &[]), None);
+        assert_eq!(content_end_seconds(0, &outro), None);
+    }
+
+    #[test]
+    fn a_sponsor_running_into_the_end_cards_ends_the_content_at_the_sponsor() {
+        let segments = [
+            segment(SponsorCategory::Outro, 571.0, 598.0),
+            segment(SponsorCategory::Sponsor, 520.0, 570.0),
+            // Earlier, and not touching the stretch at the end.
+            segment(SponsorCategory::Sponsor, 100.0, 160.0),
+        ];
+        assert_eq!(content_end_seconds(600, &segments), Some(520.0));
+    }
+
+    #[test]
+    fn only_what_comes_after_the_content_can_end_it() {
+        // A closing song flagged off-topic, or a recap, is still the video.
+        let segments = [
+            segment(SponsorCategory::MusicOfftopic, 560.0, 600.0),
+            segment(SponsorCategory::Preview, 540.0, 560.0),
+        ];
+        assert_eq!(content_end_seconds(600, &segments), None);
+    }
+
+    #[test]
+    fn segments_that_end_far_from_this_videos_length_say_nothing() {
+        let another_videos = [segment(SponsorCategory::Outro, 280.0, 300.0)];
+        assert_eq!(content_end_seconds(600, &another_videos), None);
+    }
 
     #[test]
     fn api_names_round_trip() {
