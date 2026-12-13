@@ -17,7 +17,7 @@ use crate::subscriptions_io::{ImportSummary, ParsedImport};
 use crate::{
     api::{self, get_feed_page, get_playlist, get_playlist_previews, get_videos, get_viewer},
     auth::use_session_provider,
-    cache::use_persistent_signal,
+    cache::{use_persistent_signal, use_synced_persistent_signal},
     data_change::{DataChange, invalidate},
     models::{
         AppSettings, AudioTrackOption, CaptionTrack, Channel, FeedFilter, HISTORY_LIMIT,
@@ -1866,7 +1866,7 @@ pub fn AppStateProvider(children: Element) -> Element {
     // Every read is scoped to an account and refused without one. A first
     // launch refetches once its guest account exists (see `session`).
     let session = use_session_provider();
-    let settings = use_persistent_signal("tawny-settings-v1", 250, AppSettings::default);
+    let settings = use_synced_persistent_signal("tawny-settings-v1", 250, AppSettings::default);
     // Written on every five-second tick, so it waits longer to persist.
     let local_progress = use_persistent_signal(
         "tawny-progress-v1",
