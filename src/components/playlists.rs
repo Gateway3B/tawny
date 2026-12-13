@@ -30,9 +30,6 @@ use super::{
 /// animation could start.
 const PLAYLIST_PAGE_SIZE: usize = 24;
 
-/// Enough cards to fill the first screen, phone or desktop, before the rest.
-const PLAYLIST_FIRST_SCREEN: usize = 8;
-
 /// Fisher-Yates with a generator of its own.
 ///
 /// A shuffled playlist needs no more than an order the viewer cannot predict.
@@ -613,7 +610,7 @@ pub fn PlaylistDetail(id: String) -> Element {
         let limit = if settled() {
             visible_count()
         } else {
-            visible_count().min(PLAYLIST_FIRST_SCREEN)
+            visible_count().min(super::first_screen_cards(false))
         };
         videos.truncate(limit);
         videos

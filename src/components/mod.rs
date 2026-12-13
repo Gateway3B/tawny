@@ -34,7 +34,9 @@ mod video_card;
 
 pub use account::{AccountGate, AccountSettings, BackendSettings};
 pub use app_updates::AppUpdatesCard;
-pub use deferred::{use_after_first_paint, use_after_route_transition};
+pub use deferred::{
+    first_screen_cards, use_after_first_paint, use_after_route_transition, use_first_screen_measure,
+};
 pub use downloads::{BulkDownloadSheet, DownloadButton, DownloadSheet, Downloads};
 pub use durations::{duration_candidates, use_duration_hydration};
 pub use explore::Explore;

@@ -327,6 +327,7 @@ pub fn AppShell() -> Element {
 #[component]
 fn ShellContent() -> Element {
     super::mouse_navigation::use_mouse_navigation::<Route>();
+    super::use_first_screen_measure();
     let route: Route = use_route();
     let mut app_state = use_context::<AppState>();
 

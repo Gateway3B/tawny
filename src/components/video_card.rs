@@ -31,10 +31,6 @@ fn swipe_icon(kind: SwipeActionKind, size: u32) -> Element {
     }
 }
 
-/// How many cards a grid draws before the route transition that brought its
-/// page in has finished. Two screens of a phone, a row or two of a wide one.
-const GRID_FIRST_SCREEN: usize = 8;
-
 /// A grid of video cards.
 ///
 /// `videos` is a signal so a caller holding a memo passes it without copying
@@ -68,7 +64,7 @@ pub fn VideoGrid(
     let limit = if settled() {
         usize::MAX
     } else {
-        GRID_FIRST_SCREEN
+        super::first_screen_cards(shorts)
     };
     // Cards from RSS arrive without a length, and only the feed and playlists
     // asked for it, so everywhere else the badge stayed missing. The server

@@ -1422,10 +1422,15 @@
         } catch (_) {}
       }
       // Follow the finger the way YouTube does: swiping up grows the video
-      // toward its fullscreen size so the gesture feels attached to it.
+      // toward its fullscreen size so the gesture feels attached to it, and
+      // swiping down carries the whole player down with it, toward where it
+      // is about to go.
       const progress = Math.min(1, Math.max(0, -dy / 260));
+      const drop = gestureStart.followsDown ? Math.max(0, dy) : 0;
       root.style.setProperty("--player-swipe-progress", progress.toFixed(3));
-      root.classList.toggle("player-swiping", progress > 0);
+      if (drop > 0) root.style.setProperty("--player-swipe-drop", `${Math.round(drop)}px`);
+      else root.style.removeProperty("--player-swipe-drop");
+      root.classList.toggle("player-swiping", progress > 0 || drop > 0);
       // Suppress the page's own scrolling while we own the gesture.
       if (event.cancelable) event.preventDefault();
     };
@@ -1433,7 +1438,39 @@
     const resetGestureVisuals = () => {
       root.style.removeProperty("--player-swipe-progress");
       root.classList.remove("player-swiping");
+      // A drop springs back rather than snapping: eased to nothing first, and
+      // only then cleared, since the stylesheet moves the stage only while the
+      // property is set. Left alone if a new drag has started in the meantime.
+      const drop = root.style.getPropertyValue("--player-swipe-drop");
+      if (!drop) return;
+      if (drop === "0px") {
+        root.style.removeProperty("--player-swipe-drop");
+        return;
+      }
+      root.style.setProperty("--player-swipe-drop", "0px");
+      setTimeout(() => {
+        if (!gestureStart && root.style.getPropertyValue("--player-swipe-drop") === "0px") {
+          root.style.removeProperty("--player-swipe-drop");
+        }
+      }, 260);
     };
+
+    // A swipe down that minimizes hands the player to the cover transition
+    // from where the finger left it. Put back first, the stage jumped up to
+    // its resting place and only then shrank away. The offset only applies to
+    // an expanded stage, so the mini player the transition lands on is not
+    // moved by it; it is cleared once that transition has had time to run.
+    const releaseIntoMinimize = () => {
+      root.classList.remove("player-swiping");
+      root.style.removeProperty("--player-swipe-progress");
+      setTimeout(() => root.style.removeProperty("--player-swipe-drop"), 1500);
+    };
+
+    // How far a drag down has to carry the player before letting go puts it
+    // away even without a flick: once it follows the finger, a slow drag most
+    // of the way down and back up again reads as changing your mind, but one
+    // let go of halfway down does not.
+    const dragDismisses = (dy) => dy >= Math.max(120, root.getBoundingClientRect().height * 0.4);
 
     // Capture, so this runs before any control's own handler: by the time the
     // click is dispatched the bar has come up, and the browser hit-tests
@@ -1481,6 +1518,10 @@
         committed: event.pointerType === "mouse",
         deadZone: !document.fullscreenElement && inTopDeadZone(event.clientY),
       };
+      // Only where a swipe down will actually do something with the player:
+      // the mini player's flick is a dismiss with its own motion, and a drag
+      // from the top strip is the notification shade.
+      gestureStart.followsDown = !gestureStart.deadZone && !root.closest(".persistent-player.mini");
       // A finger has no hover, so a tap is the only way to reach the controls
       // - and taking that tap as play/pause stopped the video every time
       // someone went looking for the seek bar. The bar answers the first tap,
@@ -1505,8 +1546,17 @@
       const dy = event.clientY - gestureStart.y;
       const elapsed = Date.now() - gestureStart.at;
       const startedInDeadZone = gestureStart.deadZone;
+      const followedDown = gestureStart.followsDown && gestureStart.committed;
       gestureStart = null;
-      resetGestureVisuals();
+      const fullscreen = document.fullscreenElement === root;
+      const minimizing =
+        followedDown &&
+        !fullscreen &&
+        dy > 0 &&
+        Math.abs(dy) > Math.abs(dx) &&
+        (isVerticalFlick(dx, dy, elapsed) || dragDismisses(dy));
+      if (minimizing) releaseIntoMinimize();
+      else resetGestureVisuals();
       try {
         root.releasePointerCapture(event.pointerId);
       } catch (_) {}
@@ -1532,10 +1582,14 @@
       // Only a tap raises the bar. A drag produces no click to consume this,
       // so left set it would swallow whatever the next real tap was for.
       if (Math.abs(dx) > TAP_SLOP || Math.abs(dy) > TAP_SLOP) tapOpensControls = false;
+      if (minimizing) {
+        swallowNextClick = true;
+        controls.querySelector("[data-player-minimize]")?.click();
+        return;
+      }
       if (!isVerticalFlick(dx, dy, elapsed)) return;
       // A swipe is not a tap: keep the click that follows from toggling play.
       swallowNextClick = true;
-      const fullscreen = document.fullscreenElement === root;
       if (dy < 0) {
         // Requested straight from the handler: fullscreen needs the user
         // activation this event carries, and awaiting anything first loses it.
