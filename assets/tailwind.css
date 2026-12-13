@@ -711,7 +711,7 @@ body {
 .persistent-player-stage:not(.player-swiping) video {
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.persistent-player.expanded .persistent-player-stage[style*="--player-swipe-drop"] {
+html:not([data-route-transition="present-sheet"]) .persistent-player.expanded .persistent-player-stage[style*="--player-swipe-drop"] {
   z-index: 1;
   transform: translateY(var(--player-swipe-drop));
 }
@@ -1353,6 +1353,18 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   place-items: center;
   width: clamp(3.5rem, 8vw, 4.5rem);
   height: clamp(3.5rem, 8vw, 4.5rem);
+}
+.player-resolving-spinner {
+  position: relative;
+}
+.player-resolving-spinner .g3-spinner-wrapper {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
 }
 .player-buffering-ring {
   width: 2.4rem;

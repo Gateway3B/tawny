@@ -450,7 +450,18 @@
       if (!control) return;
       event.preventDefault();
       event.stopPropagation();
-      control.click();
+      // Clicked once the transition has let go of the page, as the mini
+      // player's tap is. Clicked straight away, the navigation started inside
+      // the running transition and was lost when it finished, so the tap still
+      // did nothing.
+      const press = () => {
+        if (root.dataset.routeTransition) {
+          requestAnimationFrame(press);
+          return;
+        }
+        if (control.isConnected) control.click();
+      };
+      press();
     },
     true,
   );
@@ -1459,11 +1470,28 @@
     // from where the finger left it. Put back first, the stage jumped up to
     // its resting place and only then shrank away. The offset only applies to
     // an expanded stage, so the mini player the transition lands on is not
-    // moved by it; it is cleared once that transition has had time to run.
+    // moved by it. It is cleared the moment that transition ends, not on a
+    // timer: one still set when the player was opened again sent the opening
+    // morph to the dragged-down spot, and the stage jumped up when it cleared.
     const releaseIntoMinimize = () => {
       root.classList.remove("player-swiping");
       root.style.removeProperty("--player-swipe-progress");
-      setTimeout(() => root.style.removeProperty("--player-swipe-drop"), 1500);
+      const html = document.documentElement;
+      let started = false;
+      const startedAt = performance.now();
+      const clearOnceMinimized = () => {
+        if (html.dataset.routeTransition) started = true;
+        // Gone once the minimize has run, or if it never began at all.
+        const settled = started
+          ? !html.dataset.routeTransition
+          : performance.now() - startedAt > 1000;
+        if (settled) {
+          root.style.removeProperty("--player-swipe-drop");
+          return;
+        }
+        requestAnimationFrame(clearOnceMinimized);
+      };
+      requestAnimationFrame(clearOnceMinimized);
     };
 
     // How far a drag down has to carry the player before letting go puts it

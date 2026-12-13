@@ -303,7 +303,12 @@ body {
    by an offset still waiting to be cleared. Only while an offset is set: a
    transform at rest would make the stage the containing block of its own
    fixed-position menus. Above the details it slides over. */
-.persistent-player.expanded .persistent-player-stage[style*="--player-swipe-drop"] {
+/* Never while the player is opening: the opening morph aims at the stage's
+   resting place, and an offset left over from the last drag down would send
+   it there instead. */
+html:not([data-route-transition="present-sheet"])
+  .persistent-player.expanded
+  .persistent-player-stage[style*="--player-swipe-drop"] {
   z-index: 1;
   transform: translateY(var(--player-swipe-drop));
 }
@@ -1170,6 +1175,24 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   place-items: center;
   width: clamp(3.5rem, 8vw, 4.5rem);
   height: clamp(3.5rem, 8vw, 4.5rem);
+}
+
+/* Pinned to the slot's centre. The spinner's own 1rem of padding left less
+   room than its ring, and on a phone the ring is wider than play's slot
+   anyway; either way it overflowed to one side, below and right of the line
+   the steps sit on. */
+.player-resolving-spinner {
+  position: relative;
+}
+
+.player-resolving-spinner .g3-spinner-wrapper {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
 }
 
 .player-buffering-ring {
