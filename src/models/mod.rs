@@ -398,6 +398,41 @@ mod tests {
         assert_eq!(ids(&run_order(&long_form, videos)), ["b", "c"]);
     }
 
+    /// What decides a playlist run is finished and leaves the queue: every
+    /// video the run walks is watched, not every video the playlist holds.
+    #[test]
+    fn a_run_is_watched_through_once_everything_it_walks_is_watched() {
+        assert!(
+            !PlaylistView::is_watched_through(&[], "a"),
+            "a playlist not loaded yet is not finished"
+        );
+
+        let mut videos = sample();
+        videos[0].watched = true;
+        videos[2].watched = true;
+        assert!(!PlaylistView::is_watched_through(&videos, "c"));
+        assert!(
+            PlaylistView::is_watched_through(&videos, "a"),
+            "the video just watched counts before its flag reaches the list"
+        );
+
+        let mut videos = sample();
+        videos[1].is_short = true;
+        videos[1].watched = true;
+        let shorts = PlaylistView {
+            kind: PlaylistKind::Shorts,
+            ..PlaylistView::default()
+        };
+        assert!(
+            PlaylistView::is_watched_through(&run_order(&shorts, videos.clone()), ""),
+            "a Shorts run is done once its Shorts are"
+        );
+        assert!(!PlaylistView::is_watched_through(
+            &run_order(&PlaylistView::default(), videos),
+            ""
+        ));
+    }
+
     #[test]
     fn a_default_view_hides_nothing() {
         assert!(!PlaylistView::default().is_filtered());

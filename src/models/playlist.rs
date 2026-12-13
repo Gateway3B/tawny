@@ -189,6 +189,17 @@ impl PlaylistView {
             .map(|video| video.id.clone())
     }
 
+    /// Whether a run over this [`Self::arrange`]d order has nothing left to
+    /// watch, counting `just_watched` as watched: its flag is set on the
+    /// playing copy before it reaches the cached lists. An empty order says
+    /// nothing - it is also what a playlist not yet loaded looks like.
+    pub fn is_watched_through(order: &[Video], just_watched: &str) -> bool {
+        !order.is_empty()
+            && order
+                .iter()
+                .all(|video| video.watched || video.id == just_watched)
+    }
+
     /// Whether anything is being hidden, which is what an empty page has to
     /// explain: "nothing matches" and "nothing saved" are different problems.
     pub fn is_filtered(&self) -> bool {

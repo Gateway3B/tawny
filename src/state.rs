@@ -449,7 +449,8 @@ impl AppState {
         active.progress_seconds = seconds;
         // Treated as watched once it is effectively over, which is what the
         // card's progress bar and the "hide watched" filter both key on.
-        if active.is_effectively_over(seconds) {
+        let became_watched = !active.watched && active.is_effectively_over(seconds);
+        if became_watched {
             active.watched = true;
         }
         self.pending_progress.write().insert(
@@ -462,6 +463,9 @@ impl AppState {
             },
         );
         self.active_video.set(Some(active));
+        if became_watched {
+            self.drop_watched_from_queue(video_id);
+        }
         true
     }
 
@@ -589,6 +593,9 @@ impl AppState {
             progress_seconds,
             ..video.clone()
         });
+        if watched {
+            self.drop_watched_from_queue(&video.id);
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1561,7 +1568,15 @@ impl AppState {
     /// stays until the playlist is spent.
     pub fn take_next_queued(self, finished_video_id: &str) -> Option<String> {
         let (next, spent_markers) = self.resolve_next_in_run(finished_video_id);
-        let video_id = next?;
+        let Some(video_id) = next else {
+            // The end of the run: nothing to hand over, but a playlist it ran
+            // out of is still spent, and would otherwise sit in the queue
+            // until something else happened to advance past it.
+            if !spent_markers.is_empty() {
+                self.edit_queue(|queue| queue.retain(|entry| !spent_markers.contains(entry)));
+            }
+            return None;
+        };
         self.edit_queue(|queue| {
             queue.retain(|entry| {
                 entry != finished_video_id && entry != &video_id && !spent_markers.contains(entry)
@@ -1569,6 +1584,34 @@ impl AppState {
         });
         self.push_back_stack(finished_video_id);
         Some(video_id)
+    }
+
+    /// Take a video that has just become watched out of the queue, along with
+    /// the playlist run when that leaves every video it walks watched.
+    ///
+    /// "Every video it walks" is the arranged order, so a run over a playlist's
+    /// Shorts is done once its Shorts are, whatever else the playlist holds.
+    pub fn drop_watched_from_queue(self, video_id: &str) {
+        let (queued, run) = self.peek_viewer(|viewer| {
+            (
+                viewer.queue.iter().any(|entry| entry == video_id),
+                viewer
+                    .queue
+                    .iter()
+                    .find_map(|entry| queued_playlist_id(entry).map(str::to_string)),
+            )
+        });
+        let spent_marker = run
+            .filter(|playlist_id| {
+                PlaylistView::is_watched_through(&self.playlist_run_order(playlist_id), video_id)
+            })
+            .map(|playlist_id| playlist_queue_entry(&playlist_id));
+        if !queued && spent_marker.is_none() {
+            return;
+        }
+        self.edit_queue(|queue| {
+            queue.retain(|entry| entry != video_id && Some(entry) != spent_marker.as_ref());
+        });
     }
 
     /// Whether there is a video to go back to without leaving the run.
