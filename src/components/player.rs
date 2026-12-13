@@ -133,6 +133,10 @@ fn sync_player_metadata(
 #[component]
 fn NativePlayerBridges(title: String) -> Element {
     let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
+    // A player removed while fullscreen must not leave the window covering
+    // the screen, as the native desktop build's bridge also makes sure.
+    #[cfg(feature = "hosted-page")]
+    use_drop(|| crate::hosted_page::set_window_fullscreen(false));
 
     rsx! {
         button {
@@ -156,16 +160,25 @@ fn NativePlayerBridges(title: String) -> Element {
             onclick: move |_| { let _ = plugins.media.write().set_orientation("unspecified"); },
         }
         // The WebView's fullscreen stops at its own bounds, so the status bar
-        // stays over the video unless the window hides it.
+        // stays over the video unless the window hides it. On a desktop host
+        // the window itself goes fullscreen, over its title bar and the taskbar.
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-system-bars-hide": "",
-            onclick: move |_| { let _ = plugins.media.write().set_system_bars_hidden(true); },
+            onclick: move |_| {
+                let _ = plugins.media.write().set_system_bars_hidden(true);
+                #[cfg(feature = "hosted-page")]
+                crate::hosted_page::set_window_fullscreen(true);
+            },
         }
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-system-bars-show": "",
-            onclick: move |_| { let _ = plugins.media.write().set_system_bars_hidden(false); },
+            onclick: move |_| {
+                let _ = plugins.media.write().set_system_bars_hidden(false);
+                #[cfg(feature = "hosted-page")]
+                crate::hosted_page::set_window_fullscreen(false);
+            },
         }
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
@@ -1353,7 +1366,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                             class: "player-controls-center player-resolving-steps",
                             video_id: video.id.clone(),
                             on_advance,
-                            Spinner {}
+                            div { class: "player-resolving-spinner", Spinner {} }
                         }
                     }
                 } else {

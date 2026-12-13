@@ -1347,6 +1347,13 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   z-index: 5;
   color: rgba(255, 255, 255, 0.86);
 }
+.player-controls-center > .player-resolving-spinner {
+  display: grid;
+  grid-column: 2;
+  place-items: center;
+  width: clamp(3.5rem, 8vw, 4.5rem);
+  height: clamp(3.5rem, 8vw, 4.5rem);
+}
 .player-buffering-ring {
   width: 2.4rem;
   height: 2.4rem;

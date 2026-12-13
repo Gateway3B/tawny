@@ -44,14 +44,39 @@ pub async fn call<T: DeserializeOwned>(path: &str, body: &impl Serialize) -> Res
 /// resolving and export into Downloads are Android's alone; an iPhone's host
 /// has the native iOS build's features.
 pub fn host_is_android() -> bool {
-    let Some(window) = web_sys::window() else {
-        return false;
-    };
+    host_platform().is_some_and(|platform| platform == "android")
+}
+
+/// Whether the host is a desktop app (Windows today), whose window the page
+/// has to ask for when the player goes fullscreen (`/__tawny/fullscreen`).
+pub fn host_is_desktop() -> bool {
+    host_platform()
+        .is_some_and(|platform| matches!(platform.as_str(), "windows" | "macos" | "linux"))
+}
+
+/// The host's `std::env::consts::OS`, from `window.__g3host.platform`.
+fn host_platform() -> Option<String> {
+    let window = web_sys::window()?;
     Reflect::get(&window, &"__g3host".into())
         .and_then(|host| Reflect::get(&host, &"platform".into()))
         .ok()
         .and_then(|platform| platform.as_string())
-        .is_some_and(|platform| platform == "android")
+}
+
+/// Ask a desktop host to take its window into or out of fullscreen. The
+/// WebView's own fullscreen stops at the window's client area. Fire and
+/// forget: a failure leaves the video fullscreen inside the window, as before.
+pub fn set_window_fullscreen(fullscreen: bool) {
+    if !host_is_desktop() {
+        return;
+    }
+    dioxus::core::spawn_forever(async move {
+        let _ = call::<serde_json::Value>(
+            "/__tawny/fullscreen",
+            &serde_json::json!({ "fullscreen": fullscreen }),
+        )
+        .await;
+    });
 }
 
 /// The host's snapshot of Tawny's stored values, created if missing.

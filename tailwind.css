@@ -1161,6 +1161,17 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   color: rgba(255, 255, 255, 0.86);
 }
 
+/* The spinner takes play's slot, at play's size: left to auto-placement it
+   fell into the first column whenever there was no previous step, which put
+   it left of centre and the next step closer to it than to play. */
+.player-controls-center > .player-resolving-spinner {
+  display: grid;
+  grid-column: 2;
+  place-items: center;
+  width: clamp(3.5rem, 8vw, 4.5rem);
+  height: clamp(3.5rem, 8vw, 4.5rem);
+}
+
 .player-buffering-ring {
   width: 2.4rem;
   height: 2.4rem;
