@@ -215,8 +215,8 @@ pub fn App() -> Element {
 fn system_dark() -> Option<bool> {
     #[cfg(any(target_os = "android", feature = "hosted-page"))]
     {
-        let mut plugins = try_consume_context::<g3_native_plugins::NativePlugins>()?;
-        plugins.appearance.with_mut(|appearance| appearance.dark())
+        let plugins = try_consume_context::<g3_native_plugins::NativePlugins>()?;
+        plugins.appearance.dark()
     }
 
     #[cfg(not(any(target_os = "android", feature = "hosted-page")))]

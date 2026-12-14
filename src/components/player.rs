@@ -132,7 +132,7 @@ fn sync_player_metadata(
 #[cfg(any(target_os = "android", feature = "hosted-page"))]
 #[component]
 fn NativePlayerBridges(title: String) -> Element {
-    let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
+    let plugins = use_context::<g3_native_plugins::NativePlugins>();
     // A player removed while fullscreen must not leave the window covering
     // the screen, as the native desktop build's bridge also makes sure.
     #[cfg(feature = "hosted-page")]
@@ -140,29 +140,29 @@ fn NativePlayerBridges(title: String) -> Element {
     // Nor the phone locked sideways: with the player gone, nothing else would
     // ever unlock it, and the app stayed in the wide layout with its side rail.
     use_drop(move || {
-        let _ = plugins.media.write().set_orientation("unspecified");
+        let _ = plugins.media.set_orientation("unspecified");
     });
 
     rsx! {
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-pip-landscape": "",
-            onclick: move |_| { let _ = plugins.media.write().enter_picture_in_picture(16, 9); },
+            onclick: move |_| { let _ = plugins.media.enter_picture_in_picture(16, 9); },
         }
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-pip-portrait": "",
-            onclick: move |_| { let _ = plugins.media.write().enter_picture_in_picture(9, 16); },
+            onclick: move |_| { let _ = plugins.media.enter_picture_in_picture(9, 16); },
         }
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-landscape": "",
-            onclick: move |_| { let _ = plugins.media.write().set_orientation("landscape"); },
+            onclick: move |_| { let _ = plugins.media.set_orientation("landscape"); },
         }
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-orientation-unlock": "",
-            onclick: move |_| { let _ = plugins.media.write().set_orientation("unspecified"); },
+            onclick: move |_| { let _ = plugins.media.set_orientation("unspecified"); },
         }
         // The WebView's fullscreen stops at its own bounds, so the status bar
         // stays over the video unless the window hides it. On a desktop host
@@ -171,7 +171,7 @@ fn NativePlayerBridges(title: String) -> Element {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-system-bars-hide": "",
             onclick: move |_| {
-                let _ = plugins.media.write().set_system_bars_hidden(true);
+                let _ = plugins.media.set_system_bars_hidden(true);
                 #[cfg(feature = "hosted-page")]
                 crate::hosted_page::set_window_fullscreen(true);
             },
@@ -180,7 +180,7 @@ fn NativePlayerBridges(title: String) -> Element {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-system-bars-show": "",
             onclick: move |_| {
-                let _ = plugins.media.write().set_system_bars_hidden(false);
+                let _ = plugins.media.set_system_bars_hidden(false);
                 #[cfg(feature = "hosted-page")]
                 crate::hosted_page::set_window_fullscreen(false);
             },
@@ -188,12 +188,12 @@ fn NativePlayerBridges(title: String) -> Element {
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-playback-start": "",
-            onclick: move |_| { let _ = plugins.media.write().set_playback_active(true, title.clone()); },
+            onclick: move |_| { let _ = plugins.media.set_playback_active(true, title.clone()); },
         }
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-playback-stop": "",
-            onclick: move |_| { let _ = plugins.media.write().set_playback_active(false, String::new()); },
+            onclick: move |_| { let _ = plugins.media.set_playback_active(false, String::new()); },
         }
     }
 }
@@ -205,18 +205,18 @@ fn NativePlayerBridges(title: String) -> Element {
 #[cfg(target_os = "ios")]
 #[component]
 fn NativePlayerBridges(title: String) -> Element {
-    let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
+    let plugins = use_context::<g3_native_plugins::NativePlugins>();
 
     rsx! {
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-playback-start": "",
-            onclick: move |_| { let _ = plugins.media.write().set_playback_active(true, title.clone()); },
+            onclick: move |_| { let _ = plugins.media.set_playback_active(true, title.clone()); },
         }
         button {
             r#type: "button", class: "player-caption-state-bridge", tabindex: "-1", aria_hidden: "true",
             "data-player-native-playback-stop": "",
-            onclick: move |_| { let _ = plugins.media.write().set_playback_active(false, String::new()); },
+            onclick: move |_| { let _ = plugins.media.set_playback_active(false, String::new()); },
         }
     }
 }
@@ -945,7 +945,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
 
     #[cfg(any(target_os = "android", target_os = "ios", feature = "hosted-page"))]
     {
-        let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
+        let plugins = use_context::<g3_native_plugins::NativePlugins>();
         use_effect(move || {
             if auto_retry_attempt().is_some() {
                 return;
@@ -961,10 +961,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
             // Keep buffering and automatic recovery alive, but a final failure
             // must release Android's playback locks while the error is shown.
             if failed {
-                let _ = plugins
-                    .media
-                    .write()
-                    .set_playback_active(false, String::new());
+                let _ = plugins.media.set_playback_active(false, String::new());
             }
         });
     }

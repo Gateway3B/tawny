@@ -186,7 +186,7 @@ mod routes {
     }
 
     async fn updater_act(Json(request): Json<UpdaterAct>) -> Json<Value> {
-        let mut updater = g3_native_plugins::Updater::new();
+        let updater = g3_native_plugins::Updater::new();
         answer(match request.kind.as_str() {
             "Check" => updater.start_check(),
             "Download" => updater.start_download(),

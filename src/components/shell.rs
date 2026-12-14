@@ -114,10 +114,10 @@ fn NativeBackCoordinator() -> Element {
 #[cfg(any(target_os = "android", target_os = "ios", feature = "hosted-page"))]
 #[component]
 fn NativeMediaCoordinator() -> Element {
-    let mut plugins = use_context::<NativePlugins>();
+    let plugins = use_context::<NativePlugins>();
     let app_state = use_context::<AppState>();
     use_hook(move || {
-        let _ = plugins.media.write().prepare();
+        let _ = plugins.media.prepare();
     });
     // Pausing keeps the system media controls so they can resume playback;
     // closing the player is what takes them away.
@@ -131,7 +131,7 @@ fn NativeMediaCoordinator() -> Element {
     let active_id = use_memo(move || app_state.active_video().map(|video| video.id));
     use_effect(move || match active_id() {
         None => {
-            let _ = plugins.media.write().clear_playback();
+            let _ = plugins.media.clear_playback();
         }
         Some(_) => {
             let title = app_state
@@ -140,7 +140,7 @@ fn NativeMediaCoordinator() -> Element {
                 .as_ref()
                 .map(|video| video.title.clone())
                 .unwrap_or_default();
-            let _ = plugins.media.write().set_playback_active(true, title);
+            let _ = plugins.media.set_playback_active(true, title);
         }
     });
 

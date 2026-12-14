@@ -150,9 +150,8 @@ pub(crate) mod native {
         let app_state = use_context::<AppState>();
         let mut state = use_signal(|| Updater::new().state());
 
-        // The updater reports a state rather than events, so read it while the
-        // card is open. A timer on the page paces it: there is no Rust timer
-        // shared by every build.
+        // Follows the updater while the card is open: each state it moves to
+        // is shown as it reports it.
         use_future(move || async move {
             if !updater::SUPPORTED {
                 return;
@@ -162,19 +161,15 @@ pub(crate) mod native {
             if Updater::new().state() == UpdaterState::Idle {
                 let _ = Updater::new().start_check();
             }
-            let mut tick = document::eval(
-                "clearInterval(window.__tawnyUpdaterTick); window.__tawnyUpdaterTick = setInterval(() => dioxus.send(true), 500);",
-            );
-            while tick.recv::<bool>().await.is_ok() {
-                let next = Updater::new().state();
+            let updater = Updater::new();
+            loop {
+                // Owned, so no borrow is held across the wait.
+                let seen = state.peek().clone();
+                let next = updater.state_changed(&seen).await;
                 if *state.peek() != next {
                     state.set(next);
                 }
             }
-        });
-
-        use_drop(|| {
-            let _ = document::eval("clearInterval(window.__tawnyUpdaterTick);");
         });
 
         if !updater::SUPPORTED {
@@ -203,7 +198,7 @@ pub(crate) mod native {
                                 size: ButtonSize::Sm,
                                 start: rsx! { Download { size: 16 } },
                                 onclick: move |_| {
-                                    let mut updater = Updater::new();
+                                    let updater = Updater::new();
                                     let started = match action {
                                         Action::Check => updater.start_check(),
                                         Action::Download => updater.start_download(),
@@ -475,6 +470,13 @@ mod prompt {
             .map_err(|error| error.to_string())
     }
 
+    /// Waits until the updater has moved on from `seen`: the host's, asked
+    /// again after a second, since its route answers at once.
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    async fn changed(_seen: &Step) -> bool {
+        pause(1000).await
+    }
+
     #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
     async fn read() -> Option<Step> {
         use g3_native_plugins::{Updater, UpdaterState};
@@ -484,26 +486,44 @@ mod prompt {
         if Updater::new().state() == UpdaterState::Idle {
             let _ = Updater::new().start_check();
         }
-        let (description, action) = super::native::describe(&Updater::new().state());
-        Some(Step {
+        Some(step(&Updater::new().state()))
+    }
+
+    /// Waits until the updater reads differently from `seen`, as it reports
+    /// each change.
+    #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
+    async fn changed(seen: &Step) -> bool {
+        let updater = g3_native_plugins::Updater::new();
+        let mut state = updater.state();
+        while step(&state) == *seen {
+            state = updater.state_changed(&state).await;
+        }
+        true
+    }
+
+    #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
+    fn step(state: &g3_native_plugins::UpdaterState) -> Step {
+        let (description, action) = super::native::describe(state);
+        Step {
             description,
             label: action
                 .map(|action| action.label())
                 .unwrap_or_default()
                 .into(),
             kind: action.map(|action| format!("{action:?}")),
-        })
+        }
     }
 
     #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
     async fn act(kind: &str) -> Result<(), String> {
-        let mut updater = g3_native_plugins::Updater::new();
+        let updater = g3_native_plugins::Updater::new();
         match kind {
             "Download" => updater.start_download(),
             _ => updater.install(),
         }
     }
 
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
     async fn pause(ms: u32) -> bool {
         let mut tick = document::eval(&format!(
             "await new Promise((resolve) => setTimeout(resolve, {ms})); dioxus.send(true);"
@@ -561,7 +581,7 @@ mod prompt {
                         return;
                     }
                 }
-                if !pause(1000).await {
+                if !changed(&step).await {
                     return;
                 }
             }

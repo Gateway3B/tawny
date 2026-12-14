@@ -136,32 +136,17 @@ pub fn YoutubeLinkReceiver() -> Element {
     #[cfg(any(target_os = "android", feature = "hosted-page"))]
     {
         let app_state = use_context::<AppState>();
-        let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
+        let plugins = use_context::<g3_native_plugins::NativePlugins>();
         use_future(move || async move {
-            let _ = plugins.deep_links.write().prepare();
-            // Polled, because the plugin queues rather than calls back: a link
-            // can arrive before anything here could receive it. One JNI call
-            // a second is nothing beside the WebView.
-            loop {
-                while let Ok(Some(text)) = plugins.deep_links.write().take_link() {
-                    match parse_youtube_link(&text) {
-                        Some(link) => open_youtube_link(app_state, link),
-                        None => app_state.show_toast(
-                            "Tawny can open YouTube videos and channels",
-                            Color::Warning,
-                        ),
-                    }
-                }
-                #[cfg(target_os = "android")]
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                // The hosted page reads links its host already received, so
-                // this only checks a queue in the page.
-                #[cfg(not(target_os = "android"))]
-                {
-                    let mut tick = document::eval(
-                        "await new Promise((resolve) => setTimeout(resolve, 1000)); dioxus.send(true);",
-                    );
-                    let _ = tick.recv::<bool>().await;
+            let deep_links = plugins.deep_links;
+            let _ = deep_links.prepare();
+            // Each link as it arrives: the plugin queues one that came before
+            // anything here could receive it, and hands it over first.
+            while let Ok(text) = deep_links.next_link().await {
+                match parse_youtube_link(&text) {
+                    Some(link) => open_youtube_link(app_state, link),
+                    None => app_state
+                        .show_toast("Tawny can open YouTube videos and channels", Color::Warning),
                 }
             }
         });

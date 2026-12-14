@@ -77,7 +77,7 @@ pub fn AppOverlays() -> Element {
     let mut new_group_name = use_signal(String::new);
     let mut new_group_channel = use_signal(|| None::<GroupPickerChannel>);
 
-    let mut plugins = use_context::<g3_native_plugins::NativePlugins>();
+    let plugins = use_context::<g3_native_plugins::NativePlugins>();
     let target = app_state.playlist_picker_video();
     let action_target = (app_state.video_actions_video)();
     let group_target = (app_state.group_picker_channel)();
@@ -440,7 +440,7 @@ pub fn AppOverlays() -> Element {
                     start: rsx! { Share2 { size: 17 } },
                     onclick: move |_| {
                         let link = share_action_url.clone();
-                        let mut clipboard = plugins.clipboard.write();
+                        let clipboard = plugins.clipboard;
                         // macOS, Linux and browsers without Web Share have no
                         // sheet, and the plugin would copy the title and link
                         // without a word. Copy the link alone, and say so.
@@ -449,16 +449,19 @@ pub fn AppOverlays() -> Element {
                                 .as_ref()
                                 .map(|video| format!("{}\n{}", video.title, link))
                                 .unwrap_or(link);
-                            if let Err(error) = clipboard.share(text) {
-                                app_state.show_toast(error, Color::Warning);
-                            }
+                            spawn(async move {
+                                if let Err(error) = clipboard.share(text).await {
+                                    app_state.show_toast(error, Color::Warning);
+                                }
+                            });
                         } else {
-                            match clipboard.copy_to_clipboard(link) {
-                                Ok(()) => app_state.show_toast("Link copied", Color::Success),
-                                Err(error) => app_state.show_toast(error, Color::Warning),
-                            }
+                            spawn(async move {
+                                match clipboard.copy_to_clipboard(link).await {
+                                    Ok(()) => app_state.show_toast("Link copied", Color::Success),
+                                    Err(error) => app_state.show_toast(error, Color::Warning),
+                                }
+                            });
                         }
-                        drop(clipboard);
                         app_state.share_open.set(false);
                     },
                     "Share"
@@ -484,10 +487,13 @@ pub fn AppOverlays() -> Element {
                     start: rsx! { Copy { size: 17 } },
                     onclick: move |_| {
                         let link = copy_action_url.clone();
-                        match plugins.clipboard.write().copy_to_clipboard(link) {
-                            Ok(()) => app_state.show_toast("Link copied", Color::Success),
-                            Err(error) => app_state.show_toast(error, Color::Warning),
-                        }
+                        let clipboard = plugins.clipboard;
+                        spawn(async move {
+                            match clipboard.copy_to_clipboard(link).await {
+                                Ok(()) => app_state.show_toast("Link copied", Color::Success),
+                                Err(error) => app_state.show_toast(error, Color::Warning),
+                            }
+                        });
                     },
                     "Copy link"
                 }
