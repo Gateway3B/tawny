@@ -372,3 +372,230 @@ pub(crate) mod native {
         }
     }
 }
+
+/// Asks at launch, through the app's alert, to download a newer release and
+/// then to install it, as the other g3 apps do. Settings' card stays the
+/// place to look again after "Later". Builds without the updater render
+/// nothing, like the card.
+#[cfg(not(any(
+    feature = "desktop",
+    feature = "mobile",
+    all(feature = "hosted-page", target_arch = "wasm32")
+)))]
+#[component]
+pub fn UpdatePrompt() -> Element {
+    rsx! {}
+}
+
+#[cfg(any(
+    feature = "desktop",
+    feature = "mobile",
+    all(feature = "hosted-page", target_arch = "wasm32")
+))]
+pub use prompt::UpdatePrompt;
+
+/// What the launch prompt asks for an updater step: the alert's title,
+/// message and confirming button. `None` for steps it leaves to Settings
+/// (checking, up to date, failed, downloading).
+#[cfg_attr(
+    not(any(
+        feature = "desktop",
+        feature = "mobile",
+        all(feature = "hosted-page", target_arch = "wasm32"),
+        test
+    )),
+    allow(dead_code, reason = "only builds with an updater ask")
+)]
+fn prompt_for(kind: &str, description: &str) -> Option<(&'static str, String)> {
+    match kind {
+        "Download" => Some((
+            "Update available",
+            format!("{description}. Download it now?"),
+        )),
+        // The permission step's description already says what to do.
+        "Install" if description.starts_with("Allow") => {
+            Some(("Allow installing apps", format!("{description}.")))
+        }
+        "Install" => Some(("Update downloaded", format!("{description}."))),
+        _ => None,
+    }
+}
+
+#[cfg(any(
+    feature = "desktop",
+    feature = "mobile",
+    all(feature = "hosted-page", target_arch = "wasm32")
+))]
+mod prompt {
+    use crate::state::AppState;
+    use dioxus::prelude::*;
+    use g3_ui::{AlertButton, AlertOptions, Color, use_alert};
+
+    /// The updater's state as the card words it: its description and the
+    /// kind and label of the step that moves it on.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Step {
+        description: String,
+        kind: Option<String>,
+        label: String,
+    }
+
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    async fn read() -> Option<Step> {
+        #[derive(serde::Deserialize)]
+        struct View {
+            description: String,
+            action: Option<Action>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Action {
+            kind: String,
+            label: String,
+        }
+        // The host starts a check when its updater is idle.
+        let view = crate::hosted_page::call::<Option<View>>("/__tawny/updater", &())
+            .await
+            .ok()
+            .flatten()?;
+        Some(Step {
+            description: view.description,
+            label: view
+                .action
+                .as_ref()
+                .map(|action| action.label.clone())
+                .unwrap_or_default(),
+            kind: view.action.map(|action| action.kind),
+        })
+    }
+
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    async fn act(kind: &str) -> Result<(), String> {
+        crate::hosted_page::call::<()>("/__tawny/updater/act", &serde_json::json!({ "kind": kind }))
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
+    async fn read() -> Option<Step> {
+        use g3_native_plugins::{Updater, UpdaterState};
+        if !crate::updater::SUPPORTED {
+            return None;
+        }
+        if Updater::new().state() == UpdaterState::Idle {
+            let _ = Updater::new().start_check();
+        }
+        let (description, action) = super::native::describe(&Updater::new().state());
+        Some(Step {
+            description,
+            label: action
+                .map(|action| action.label())
+                .unwrap_or_default()
+                .into(),
+            kind: action.map(|action| format!("{action:?}")),
+        })
+    }
+
+    #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
+    async fn act(kind: &str) -> Result<(), String> {
+        let mut updater = g3_native_plugins::Updater::new();
+        match kind {
+            "Download" => updater.start_download(),
+            _ => updater.install(),
+        }
+    }
+
+    async fn pause(ms: u32) -> bool {
+        let mut tick = document::eval(&format!(
+            "await new Promise((resolve) => setTimeout(resolve, {ms})); dioxus.send(true);"
+        ));
+        tick.recv::<bool>().await.is_ok()
+    }
+
+    #[component]
+    pub fn UpdatePrompt() -> Element {
+        let app_state = use_context::<AppState>();
+        let alerts = use_alert();
+
+        // Follows the updater until there is nothing left to ask this launch:
+        // it is up to date or failed, or "Later" was pressed. Each step is
+        // offered once.
+        use_future(move || async move {
+            let mut offered = None::<Step>;
+            let mut acting = false;
+            loop {
+                let Some(step) = read().await else {
+                    return;
+                };
+                let kind = step.kind.clone().unwrap_or_default();
+                if kind == "Check" {
+                    // Up to date, or a check or download failed. A failure
+                    // after the viewer asked for the update is worth saying.
+                    if acting {
+                        app_state.show_toast(step.description, Color::Danger);
+                    }
+                    return;
+                }
+                if let Some((title, message)) = super::prompt_for(&kind, &step.description)
+                    && offered.as_ref() != Some(&step)
+                {
+                    offered = Some(step.clone());
+                    let buttons = vec![
+                        AlertButton::cancel("Later"),
+                        AlertButton::new(step.label.clone()),
+                    ];
+                    let yes = alerts
+                        .show(AlertOptions {
+                            title: title.to_string(),
+                            message: Some(message),
+                            buttons: buttons.clone(),
+                            input: None,
+                        })
+                        .await
+                        .confirmed(&buttons);
+                    if !yes {
+                        return;
+                    }
+                    acting = true;
+                    if let Err(error) = act(&kind).await {
+                        app_state.show_toast(format!("Could not update: {error}"), Color::Danger);
+                        return;
+                    }
+                }
+                if !pause(1000).await {
+                    return;
+                }
+            }
+        });
+
+        rsx! {}
+    }
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::prompt_for;
+
+    #[test]
+    fn the_prompt_asks_to_download_then_to_install() {
+        let (title, message) = prompt_for("Download", "Version 0.2.0 is available").unwrap();
+        assert_eq!(title, "Update available");
+        assert_eq!(message, "Version 0.2.0 is available. Download it now?");
+        assert_eq!(
+            prompt_for("Install", "Version 0.2.0 is downloaded and verified")
+                .unwrap()
+                .0,
+            "Update downloaded"
+        );
+        assert_eq!(
+            prompt_for(
+                "Install",
+                "Allow Tawny to install apps in the screen that opened, then come back and install"
+            )
+            .unwrap()
+            .0,
+            "Allow installing apps"
+        );
+        assert!(prompt_for("Check", "This is the latest version").is_none());
+        assert!(prompt_for("OpenStore", "Version 0.2.0 is in the store").is_none());
+    }
+}

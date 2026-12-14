@@ -388,6 +388,7 @@ fn ShellContent() -> Element {
         NativeBackCoordinator {}
         crate::youtube_links::YoutubeLinkReceiver {}
         ToasterBridge {}
+        super::UpdatePrompt {}
         // Keyed by the route so arriving at a page is a mount.
         {rsx! { ScrollMemory { key: "{route_path}", path: route_path.clone() } }}
         // The tab layout is the base region a sheet covers. Nothing may wrap

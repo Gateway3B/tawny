@@ -33,7 +33,7 @@ mod subscriptions;
 mod video_card;
 
 pub use account::{AccountGate, AccountSettings, BackendSettings};
-pub use app_updates::AppUpdatesCard;
+pub use app_updates::{AppUpdatesCard, UpdatePrompt};
 pub use deferred::{
     first_screen_cards, use_after_first_paint, use_after_route_transition, use_first_screen_measure,
 };
