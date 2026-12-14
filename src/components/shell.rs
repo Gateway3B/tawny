@@ -52,10 +52,17 @@ fn NativeBackCoordinator() -> Element {
                     event.preventDefault();
                     if (window.__tawnyFullscreenBackPending) return;
                     window.__tawnyFullscreenBackPending = true;
-                    document.querySelector('[data-player-native-orientation-unlock]')?.click();
-                    const exit = document.exitFullscreen || document.webkitExitFullscreen;
-                    if (exit) {
-                        try { await exit.call(document); } catch (_) {}
+                    // The player's own way out: upright first, then out of
+                    // fullscreen, so the sideways layout never shows.
+                    const leave = window[Symbol.for('tawny.leave-fullscreen')];
+                    if (leave) {
+                        try { await leave(); } catch (_) {}
+                    } else {
+                        document.querySelector('[data-player-native-orientation-unlock]')?.click();
+                        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                        if (exit) {
+                            try { await exit.call(document); } catch (_) {}
+                        }
                     }
                     await new Promise((resolve) => requestAnimationFrame(resolve));
                     document.querySelector('[data-player-minimize]')?.click();

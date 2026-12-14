@@ -137,6 +137,11 @@ fn NativePlayerBridges(title: String) -> Element {
     // the screen, as the native desktop build's bridge also makes sure.
     #[cfg(feature = "hosted-page")]
     use_drop(|| crate::hosted_page::set_window_fullscreen(false));
+    // Nor the phone locked sideways: with the player gone, nothing else would
+    // ever unlock it, and the app stayed in the wide layout with its side rail.
+    use_drop(move || {
+        let _ = plugins.media.write().set_orientation("unspecified");
+    });
 
     rsx! {
         button {
