@@ -1258,8 +1258,11 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                 // mean the same thing whichever transport ends up being used.
                 class: if video.audio_only { "persistent-player-stage audio-only" } else { "persistent-player-stage" },
                 "data-video-id": "{video.id}",
+                // g3-native-plugins' media plugin finds the player by this
+                // marker and gives the system controls its title, channel and
+                // thumbnail.
+                "data-g3-media": "true",
                 "data-thumbnail": "{video.thumbnail_url}",
-                // Read by the Android media plugin for the system player.
                 "data-title": "{video.title}",
                 "data-channel": "{video.channel_name}",
                 // Feeds the audio-only artwork above; a CSS rule cannot reach the
@@ -1594,7 +1597,7 @@ fn toggle_picture_in_picture() {
                 }
             } catch (_) {}
             if (!changed) {
-                if (media) media.__tawnyPlaybackIntent = !media.paused && !media.ended;
+                if (media) media.__g3PlaybackIntent = !media.paused && !media.ended;
                 window.dispatchEvent(new Event('tawnynativepiprequest'));
                 const portrait = media && media.videoHeight > media.videoWidth;
                 const selector = portrait

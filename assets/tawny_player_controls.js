@@ -617,7 +617,7 @@
       // intent on the element lets their play/pause command participate in the
       // same lifecycle recovery without mistaking an explicit Pause for a
       // transient Activity pause.
-      video.__tawnyPlaybackIntent = playbackIntent;
+      video.__g3PlaybackIntent = playbackIntent;
     }
 
     function beginPipTransition() {
@@ -1793,7 +1793,7 @@
       // Native PiP controls write their intent directly onto the media
       // element before pausing. Read it first so an explicit PiP Pause is not
       // immediately undone by lifecycle recovery.
-      if (video.__tawnyPlaybackIntent === false) playbackIntent = false;
+      if (video.__g3PlaybackIntent === false) playbackIntent = false;
       if (playbackIntent) {
         // Shaka can briefly pause the media element while recovering a range
         // request or rebuilding a SourceBuffer. That is not a user Pause, so
@@ -1894,13 +1894,13 @@
     listen(video, "ratechange", reportPlaybackState);
     listen(video, "durationchange", reportPlaybackState);
     listen(window, "tawnynativepiprequest", beginPipTransition);
-    listen(window, "tawnynativepictureinpicturechange", () => {
+    listen(window, "g3mediapictureinpicturechange", () => {
       // Entering and leaving PiP can each pause the WebView after the native
       // mode callback. Keep a short grace window around both edges.
       beginPipTransition();
       recoverIntendedPlayback(60);
     });
-    listen(window, "tawnynativeplaybackresume", () => recoverIntendedPlayback(0));
+    listen(window, "g3mediaplaybackresume", () => recoverIntendedPlayback(0));
     // Screen off in the Android app, the page stays visible to Chromium, so a
     // pause from outside or a media pipeline that stopped with data buffered
     // was not recovered until the screen came back on and the native resume
@@ -1917,7 +1917,7 @@
         watchedSince = now;
         if (!playbackIntent) backgroundKicks = 0;
       }
-      if (video.__tawnyPlaybackIntent === false) return;
+      if (video.__g3PlaybackIntent === false) return;
       const unfocusedVisible =
         document.visibilityState === "visible" && playerBackgrounded(document);
       const action = backgroundRecovery({

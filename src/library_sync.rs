@@ -37,7 +37,7 @@ window.addEventListener('focus', check);
 window.addEventListener('online', check);
 window.addEventListener('pageshow', check);
 // Android, coming back with a video loaded: see the module docs.
-window.addEventListener('tawnynativeplaybackresume', check);
+window.addEventListener('g3mediaplaybackresume', check);
 // The phone that never left the screen. Timers stop in a hidden tab anyway;
 // this keeps a visible one from asking while nobody is looking at it.
 setInterval(() => { if (document.visibilityState === 'visible') check(); }, __EVERY_MS__);

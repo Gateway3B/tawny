@@ -4,14 +4,14 @@ const { test, expect, openApp, openPlaylistWithVideos } = require("./fixtures/ap
 // same session cookie, so a write through it is this account changing its
 // data somewhere else, which the open page did not see happen.
 //
-// The checks are triggered with Android's `tawnynativeplaybackresume`, which
+// The checks are triggered with Android's `g3mediaplaybackresume`, which
 // nothing but the sync (and the player's own recovery) listens to, so these
 // pass only through it and not through g3-cache's refetch on focus.
 const changesChecked = (page) =>
   page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/changes");
 
 const resume = (page) =>
-  page.evaluate(() => window.dispatchEvent(new Event("tawnynativeplaybackresume")));
+  page.evaluate(() => window.dispatchEvent(new Event("g3mediaplaybackresume")));
 
 test.describe("Changes from another device", () => {
   test("an open playlist shows a video removed elsewhere", async ({ appPage }) => {

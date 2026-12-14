@@ -77,5 +77,5 @@ test("player controls update without replacing media when minimized and reopened
   await appPage.evaluate(() => {
     document.querySelector("#tawny-player-media").dispatchEvent(new Event("tawnyautoplayblocked"));
   });
-  expect(await media.evaluate((video) => video.__tawnyPlaybackIntent)).toBe(false);
+  expect(await media.evaluate((video) => video.__g3PlaybackIntent)).toBe(false);
 });
