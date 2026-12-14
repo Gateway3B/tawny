@@ -1354,18 +1354,6 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   width: clamp(3.5rem, 8vw, 4.5rem);
   height: clamp(3.5rem, 8vw, 4.5rem);
 }
-.player-resolving-spinner {
-  position: relative;
-}
-.player-resolving-spinner .g3-spinner-wrapper {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: auto;
-  min-height: 0;
-  padding: 0;
-  transform: translate(-50%, -50%);
-}
 .player-buffering-ring {
   width: 2.4rem;
   height: 2.4rem;

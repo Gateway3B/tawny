@@ -1366,7 +1366,11 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                             class: "player-controls-center player-resolving-steps",
                             video_id: video.id.clone(),
                             on_advance,
-                            div { class: "player-resolving-spinner", Spinner {} }
+                            // The ring the player shows once the stream is attached, so the
+                            // wait looks the same before and after it loads.
+                            div { class: "player-resolving-spinner",
+                                div { class: "player-buffering-ring" }
+                            }
                         }
                     }
                 } else {

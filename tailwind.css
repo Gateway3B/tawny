@@ -1177,24 +1177,6 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   height: clamp(3.5rem, 8vw, 4.5rem);
 }
 
-/* Pinned to the slot's centre. The spinner's own 1rem of padding left less
-   room than its ring, and on a phone the ring is wider than play's slot
-   anyway; either way it overflowed to one side, below and right of the line
-   the steps sit on. */
-.player-resolving-spinner {
-  position: relative;
-}
-
-.player-resolving-spinner .g3-spinner-wrapper {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: auto;
-  min-height: 0;
-  padding: 0;
-  transform: translate(-50%, -50%);
-}
-
 .player-buffering-ring {
   width: 2.4rem;
   height: 2.4rem;

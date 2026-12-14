@@ -434,34 +434,71 @@
   // pressed the snapshot, landed on the document and did nothing, so it took
   // a second tap. The bar is persistent chrome, laid out the same in both
   // pages, so a press inside one of its controls can only mean that control.
+  //
+  // Read from the press and the lift, as the mini player's tap is, not from a
+  // click: a finger lifted on the transition's snapshot makes no click at all
+  // in Chrome, only a mouse does, so a phone's tap was still lost.
+  const navControlAt = (x, y) =>
+    [...document.querySelectorAll(".route-transition-persistent-region :is(button, a[href])")].find(
+      (element) =>
+        !element.closest(".persistent-player") && insideBox(element.getBoundingClientRect(), x, y),
+    );
+  let navTap = null;
+  let swallowNavClick = false;
   document.addEventListener(
-    "click",
+    "pointerdown",
     (event) => {
+      navTap = null;
       const root = document.documentElement;
-      if (!event.isTrusted || event.target !== root || !root.dataset.routeTransition) return;
+      if (event.button > 0 || event.target !== root || !root.dataset.routeTransition) return;
       const { clientX: x, clientY: y } = event;
-      const control = [
-        ...document.querySelectorAll(".route-transition-persistent-region :is(button, a[href])"),
-      ].find(
-        (element) =>
-          !element.closest(".persistent-player") &&
-          insideBox(element.getBoundingClientRect(), x, y),
-      );
-      if (!control) return;
-      event.preventDefault();
-      event.stopPropagation();
-      // Clicked once the transition has let go of the page, as the mini
-      // player's tap is. Clicked straight away, the navigation started inside
-      // the running transition and was lost when it finished, so the tap still
-      // did nothing.
+      if (navControlAt(x, y)) navTap = { pointerId: event.pointerId, x, y };
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!navTap || navTap.pointerId !== event.pointerId) return;
+      if (Math.hypot(event.clientX - navTap.x, event.clientY - navTap.y) >= MINI_DRAG_SLOP) {
+        navTap = null;
+      }
+    },
+    true,
+  );
+  document.addEventListener("pointercancel", () => (navTap = null), true);
+  document.addEventListener(
+    "pointerup",
+    (event) => {
+      if (!navTap || navTap.pointerId !== event.pointerId) return;
+      const { x, y } = navTap;
+      navTap = null;
+      // A mouse makes a click as well, and one lifted after the transition
+      // hits the real button: either would press it a second time.
+      swallowNavClick = true;
+      setTimeout(() => (swallowNavClick = false), 400);
+      const root = document.documentElement;
+      // Pressed once the transition has let go of the page. Pressed straight
+      // away, the navigation started inside the running transition and was
+      // lost when it finished.
       const press = () => {
         if (root.dataset.routeTransition) {
           requestAnimationFrame(press);
           return;
         }
-        if (control.isConnected) control.click();
+        navControlAt(x, y)?.click();
       };
       press();
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (!swallowNavClick || !event.isTrusted) return;
+      swallowNavClick = false;
+      event.preventDefault();
+      event.stopPropagation();
     },
     true,
   );
