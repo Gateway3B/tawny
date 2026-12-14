@@ -21,17 +21,54 @@
     return document.fullscreenElement || document.webkitFullscreenElement || null;
   }
 
+  // Whether this player turned the screen sideways for fullscreen, so
+  // leaving it has a rotation back to wait for.
+  let landscapeLocked = false;
+
+  function unlockOrientation() {
+    landscapeLocked = false;
+    try {
+      screen.orientation?.unlock?.();
+    } catch (_) {}
+    document.querySelector("[data-player-native-orientation-unlock]")?.click();
+  }
+
+  /// Leave fullscreen with the phone already upright.
+  ///
+  /// Ended first and unlocked after, the page was laid out once at the
+  /// sideways width - the wide layout, with its side rail - before the phone
+  /// turned back, which showed as a flash of it. So the orientation goes back
+  /// first, and fullscreen ends once the screen is portrait (or half a second
+  /// on, for a device that stays sideways). Every way out goes through here.
+  function leaveFullscreen() {
+    if (!fullscreenElement()) return Promise.resolve();
+    const waitForUpright = landscapeLocked && window.innerWidth > window.innerHeight;
+    unlockOrientation();
+    const exit = () => {
+      const leave = document.exitFullscreen || document.webkitExitFullscreen;
+      return leave ? Promise.resolve(leave.call(document)).catch(() => {}) : Promise.resolve();
+    };
+    if (!waitForUpright) return exit();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener("resize", onResize);
+        clearTimeout(timer);
+        resolve(exit());
+      };
+      const onResize = () => {
+        if (window.innerHeight >= window.innerWidth) finish();
+      };
+      window.addEventListener("resize", onResize);
+      const timer = setTimeout(finish, 500);
+    });
+  }
+  window[Symbol.for("tawny.leave-fullscreen")] = leaveFullscreen;
+
   function toggleFullscreen(root) {
-    if (fullscreenElement()) {
-      const exit = document.exitFullscreen || document.webkitExitFullscreen;
-      if (screen.orientation && typeof screen.orientation.unlock === "function") {
-        try {
-          screen.orientation.unlock();
-        } catch (_) {}
-      }
-      root.querySelector("[data-player-native-orientation-unlock]")?.click();
-      return exit ? exit.call(document) : undefined;
-    }
+    if (fullscreenElement()) return leaveFullscreen();
     return enterFullscreenFor(root);
   }
 
@@ -171,6 +208,10 @@
     const hidden = Boolean(active && (active === stage || stage.contains(active)));
     if (hidden === systemBarsHidden) return;
     systemBarsHidden = hidden;
+    // Unlocked here too, not only by a controller: one that never attached
+    // (fullscreen left while the stream resolved) or had gone left the phone
+    // locked sideways, in the wide layout with its side rail.
+    if (!hidden) unlockOrientation();
     stage
       .querySelector(
         hidden ? "[data-player-native-system-bars-hide]" : "[data-player-native-system-bars-show]",
@@ -211,8 +252,7 @@
         return;
       }
       if (fullscreenElement()) {
-        const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        if (exit) exit.call(document);
+        leaveFullscreen();
         return;
       }
       // Whichever way out the stage has right now: the control bar's once a
@@ -1620,6 +1660,12 @@
         dy > 0 &&
         Math.abs(dy) > Math.abs(dx) &&
         (isVerticalFlick(dx, dy, elapsed) || dragDismisses(dy));
+      const leavingFullscreen =
+        followedDown &&
+        fullscreen &&
+        dy > 0 &&
+        Math.abs(dy) > Math.abs(dx) &&
+        (isVerticalFlick(dx, dy, elapsed) || dragDismisses(dy));
       if (minimizing) releaseIntoMinimize();
       else resetGestureVisuals();
       try {
@@ -1652,6 +1698,11 @@
         controls.querySelector("[data-player-minimize]")?.click();
         return;
       }
+      if (leavingFullscreen) {
+        swallowNextClick = true;
+        leaveFullscreen();
+        return;
+      }
       if (!isVerticalFlick(dx, dy, elapsed)) return;
       // A swipe is not a tap: keep the click that follows from toggling play.
       swallowNextClick = true;
@@ -1660,7 +1711,7 @@
         // activation this event carries, and awaiting anything first loses it.
         if (!fullscreen) enterFullscreenFor(root);
       } else if (fullscreen) {
-        document.exitFullscreen && document.exitFullscreen();
+        leaveFullscreen();
       } else if (!startedInDeadZone && !root.closest(".persistent-player.mini")) {
         // Already minimized, a downward flick is the mini bar's dismiss, which
         // the document-level handler above performs.
@@ -1960,6 +2011,7 @@
       if (root.dataset.autoLandscape === "false") return;
       if (!(video.videoWidth > video.videoHeight)) return;
       landscapeRequested = true;
+      landscapeLocked = true;
       root.querySelector("[data-player-native-landscape]")?.click();
       // Orientation locking only exists on mobile and rejects when
       // unsupported, so failures are ignored.
@@ -1975,7 +2027,7 @@
         applyFullscreenOrientation();
       } else {
         landscapeRequested = false;
-        root.querySelector("[data-player-native-orientation-unlock]")?.click();
+        unlockOrientation();
       }
       root.classList.toggle("is-fullscreen", fullscreen);
       controls.classList.toggle("is-fullscreen", fullscreen);
