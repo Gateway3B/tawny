@@ -186,20 +186,6 @@ pub(crate) fn rusty_page(
     }
 }
 
-pub(crate) fn empty_channel_page(
-    channel_id: &str,
-    tab: ChannelMediaTab,
-    source: &str,
-) -> ChannelMediaPage {
-    ChannelMediaPage {
-        channel_id: channel_id.to_string(),
-        tab,
-        videos: Vec::new(),
-        next_page: None,
-        source: source.into(),
-    }
-}
-
 pub(crate) fn embed_url(video_id: &str) -> String {
     format!(
         "https://www.youtube-nocookie.com/embed/{video_id}?enablejsapi=1&autoplay=1&playsinline=1"

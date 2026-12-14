@@ -3,7 +3,7 @@ use crate::{
     app::Route,
     models::{
         Channel, ChannelDetails, ChannelMediaTab, FeedFilter, SubscriptionContent, Video,
-        compact_count_value, queued_playlist_id,
+        compact_count_value, is_channel_first_page_token, queued_playlist_id,
     },
     state::AppState,
 };
@@ -522,8 +522,38 @@ fn continuation_requests(
             .then(|| token.map(|token| (tab, token)))
             .flatten()
     })
+    // A tab's first page replaces its stand-ins, which `ChannelDetail`
+    // loads on its own; scrolling only appends what comes after.
+    .filter(|(_, token)| !is_channel_first_page_token(token))
     .collect()
 }
+
+/// The tabs of `details` still waiting for their first page, the visible
+/// ones first.
+fn first_pages_due(
+    details: &ChannelDetails,
+    selected: Option<ChannelMediaTab>,
+) -> Vec<(ChannelMediaTab, String)> {
+    let mut due = CHANNEL_TABS
+        .into_iter()
+        .filter_map(|tab| {
+            details
+                .page(tab)
+                .next_page
+                .clone()
+                .filter(|token| is_channel_first_page_token(token))
+                .map(|token| (tab, token))
+        })
+        .collect::<Vec<_>>();
+    due.sort_by_key(|(tab, _)| !selected.is_none_or(|selected| selected == *tab));
+    due
+}
+
+const CHANNEL_TABS: [ChannelMediaTab; 3] = [
+    ChannelMediaTab::Videos,
+    ChannelMediaTab::Shorts,
+    ChannelMediaTab::Live,
+];
 
 #[cfg(test)]
 mod channel_tests {
@@ -572,6 +602,59 @@ mod channel_tests {
             continuation_requests(Some(ChannelMediaTab::Live), tokens),
             vec![(ChannelMediaTab::Live, "live".into()),]
         );
+    }
+
+    #[test]
+    fn scrolling_leaves_first_pages_to_the_tab_loader() {
+        let first = crate::models::channel_first_page_token("newest");
+        let tokens = [Some(first), None, Some("ytdlp-channel:newest:30".into())];
+        assert_eq!(
+            continuation_requests(None, tokens),
+            vec![(ChannelMediaTab::Live, "ytdlp-channel:newest:30".into())]
+        );
+    }
+
+    #[test]
+    fn first_pages_load_the_visible_tab_first() {
+        let first = crate::models::channel_first_page_token("newest");
+        let page = |tab, next_page: Option<String>| crate::models::ChannelMediaPage {
+            channel_id: "channel".into(),
+            tab,
+            videos: Vec::new(),
+            next_page,
+            source: "Test".into(),
+        };
+        let details = ChannelDetails {
+            channel: Channel {
+                id: "channel".into(),
+                name: "Channel".into(),
+                handle: String::new(),
+                avatar_url: None,
+                subscriber_count: String::new(),
+                subscribed: false,
+                description: String::new(),
+                banner_url: None,
+                subscription_content: SubscriptionContent::ALL,
+            },
+            videos: page(ChannelMediaTab::Videos, Some(first.clone())),
+            shorts: page(
+                ChannelMediaTab::Shorts,
+                Some("ytdlp-channel:newest:30".into()),
+            ),
+            live: page(ChannelMediaTab::Live, Some(first.clone())),
+            remote_available: true,
+        };
+        let tabs = |selected| {
+            first_pages_due(&details, selected)
+                .into_iter()
+                .map(|(tab, _)| tab)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            tabs(Some(ChannelMediaTab::Live)),
+            [ChannelMediaTab::Live, ChannelMediaTab::Videos]
+        );
+        assert_eq!(tabs(None), [ChannelMediaTab::Videos, ChannelMediaTab::Live]);
     }
 
     #[test]
@@ -677,26 +760,94 @@ pub fn ChannelDetail(id: String) -> Element {
             });
         }
     });
-    // Each answer restarts the extra pages from its own continuations.
-    let tokens = use_memo(move || match &*details.read() {
-        Some(Ok(details)) => Some((
-            details.videos.next_page.clone(),
-            details.shorts.next_page.clone(),
-            details.live.next_page.clone(),
-            upstream_order(),
-        )),
+    // Each answer restarts a tab's extra pages from its own continuation;
+    // per tab, so a first page arriving for one leaves the others' alone.
+    let videos_token = use_memo(move || match &*details.read() {
+        Some(Ok(details)) => Some((details.videos.next_page.clone(), upstream_order())),
         _ => None,
     });
-
+    let shorts_token = use_memo(move || match &*details.read() {
+        Some(Ok(details)) => Some((details.shorts.next_page.clone(), upstream_order())),
+        _ => None,
+    });
+    let live_token = use_memo(move || match &*details.read() {
+        Some(Ok(details)) => Some((details.live.next_page.clone(), upstream_order())),
+        _ => None,
+    });
     use_effect(move || {
-        if let Some((videos, shorts, live, _)) = tokens() {
+        if let Some((token, _)) = videos_token() {
             extra_videos.set(Vec::new());
-            extra_shorts.set(Vec::new());
-            extra_live.set(Vec::new());
-            videos_next.set(videos);
-            shorts_next.set(shorts);
-            live_next.set(live);
+            videos_next.set(token);
         }
+    });
+    use_effect(move || {
+        if let Some((token, _)) = shorts_token() {
+            extra_shorts.set(Vec::new());
+            shorts_next.set(token);
+        }
+    });
+    use_effect(move || {
+        if let Some((token, _)) = live_token() {
+            extra_live.set(Vec::new());
+            live_next.set(token);
+        }
+    });
+
+    // The answer brings the header and stand-ins; each tab's real first page
+    // is a yt-dlp listing that takes seconds. The visible tab asks first and
+    // the others follow, each written into the cached answer so reopening
+    // the channel shows them at once.
+    let mut first_pages_loading = use_signal(Vec::<ChannelMediaTab>::new);
+    let route_id = id.clone();
+    use_effect(move || {
+        let due = match &*details.read() {
+            Some(Ok(details)) => first_pages_due(details, media_tab(tab())),
+            _ => return,
+        };
+        let due = due
+            .into_iter()
+            .filter(|(due_tab, _)| !first_pages_loading.peek().contains(due_tab))
+            .collect::<Vec<_>>();
+        if due.is_empty() {
+            return;
+        }
+        first_pages_loading
+            .write()
+            .extend(due.iter().map(|(due_tab, _)| *due_tab));
+        let selected = media_tab(*tab.peek());
+        let (visible, rest): (Vec<_>, Vec<_>) = due
+            .into_iter()
+            .partition(|(due_tab, _)| selected.is_none_or(|selected| selected == *due_tab));
+        let order = upstream_order.peek().clone();
+        let channel_id = route_id.clone();
+        spawn(async move {
+            let load = |(due_tab, token): (ChannelMediaTab, String)| {
+                let channel_id = channel_id.clone();
+                let order = order.clone();
+                async move {
+                    let kind = match due_tab {
+                        ChannelMediaTab::Shorts => "shorts",
+                        ChannelMediaTab::Live => "live",
+                        ChannelMediaTab::Videos => "videos",
+                    };
+                    let result =
+                        get_channel_media_page(channel_id.clone(), kind.into(), token).await;
+                    update_cached(get_channel_details, (channel_id, order), |details| {
+                        let page = details.page_mut(due_tab);
+                        match result {
+                            Ok(listed) => *page = listed,
+                            // Keeps the stand-ins rather than asking again.
+                            Err(_) => page.next_page = None,
+                        }
+                    });
+                    first_pages_loading
+                        .write()
+                        .retain(|loading| *loading != due_tab);
+                }
+            };
+            futures_util::future::join_all(visible.into_iter().map(load)).await;
+            futures_util::future::join_all(rest.into_iter().map(load)).await;
+        });
     });
     // The tab's uploads, newest first: the answer's plus the extra pages.
     // Worked out when one of those or the tab changes, not on every render.
@@ -810,6 +961,10 @@ pub fn ChannelDetail(id: String) -> Element {
     };
 
     let selected_tab = media_tab(tab());
+    let first_page_loading = first_pages_loading
+        .read()
+        .iter()
+        .any(|loading| selected_tab.is_none_or(|selected| selected == *loading));
     let has_next_page = match selected_tab {
         Some(ChannelMediaTab::Videos) => videos_next.read().is_some(),
         Some(ChannelMediaTab::Shorts) => shorts_next.read().is_some(),
@@ -845,6 +1000,9 @@ pub fn ChannelDetail(id: String) -> Element {
                         }
                     }
                 }
+                if first_page_loading && videos.read().is_empty() {
+                    Spinner { center: true }
+                } else {
                 VideoGrid {
                     videos,
                     empty_message: match selected_tab {
@@ -854,8 +1012,9 @@ pub fn ChannelDetail(id: String) -> Element {
                         None => "No uploads were returned for this channel.".to_string(),
                     }
                 }
+                }
                 InfiniteScroll {
-                    loading: page_loading() || details.pending(),
+                    loading: page_loading() || details.pending() || first_page_loading,
                     complete: !has_next_page,
                     on_load: load_more,
                 }

@@ -52,6 +52,9 @@ pub struct ChannelMediaPage {
     pub source: String,
 }
 
+/// A channel's header and the first page of each tab. A tab whose
+/// `next_page` is [`channel_first_page_token`] still shows stand-ins until
+/// the page asks for that first page.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChannelDetails {
     pub channel: Channel,
@@ -59,6 +62,35 @@ pub struct ChannelDetails {
     pub shorts: ChannelMediaPage,
     pub live: ChannelMediaPage,
     pub remote_available: bool,
+}
+
+impl ChannelDetails {
+    pub fn page(&self, tab: ChannelMediaTab) -> &ChannelMediaPage {
+        match tab {
+            ChannelMediaTab::Videos => &self.videos,
+            ChannelMediaTab::Shorts => &self.shorts,
+            ChannelMediaTab::Live => &self.live,
+        }
+    }
+
+    pub fn page_mut(&mut self, tab: ChannelMediaTab) -> &mut ChannelMediaPage {
+        match tab {
+            ChannelMediaTab::Videos => &mut self.videos,
+            ChannelMediaTab::Shorts => &mut self.shorts,
+            ChannelMediaTab::Live => &mut self.live,
+        }
+    }
+}
+
+/// The continuation of a channel tab's first listed page, in `order`
+/// (`newest`, `oldest`, `popular` or `unpopular`).
+#[cfg(any(feature = "server", test))]
+pub fn channel_first_page_token(order: &str) -> String {
+    format!("ytdlp-channel:{order}:0")
+}
+
+pub fn is_channel_first_page_token(token: &str) -> bool {
+    token.starts_with("ytdlp-channel:") && token.ends_with(":0")
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

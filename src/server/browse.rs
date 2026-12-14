@@ -339,22 +339,17 @@ impl AppServerState {
         channel_id: &str,
         order: &str,
     ) -> Result<ChannelDetails> {
+        // Only the header waits on YouTube here. Each tab's uploads come from
+        // a yt-dlp listing, which takes seconds, so the page asks for those
+        // itself (the visible tab first) unless one is already cached.
         let query = self.youtube.query();
-        let (rss_result, videos_result, shorts_result, live_result, info_result) = tokio::join!(
-            youtube_call(query.channel_rss(channel_id), "extract channel RSS"),
+        let (videos_result, info_result, catalog) = tokio::join!(
             youtube_call(query.channel_videos(channel_id), "extract channel videos"),
-            youtube_call(
-                query.channel_videos_tab(channel_id, ChannelVideoTab::Shorts),
-                "extract channel Shorts",
-            ),
-            youtube_call(
-                query.channel_videos_tab(channel_id, ChannelVideoTab::Live),
-                "extract channel livestreams",
-            ),
             youtube_call(
                 query.channel_info(channel_id),
                 "extract channel subscriber metadata"
             ),
+            self.catalog_channel_videos(channel_id, 200),
         );
         if let Ok(videos_channel) = videos_result {
             // This account's follow, not the instance's - see `user_follows`.
@@ -376,91 +371,59 @@ impl AppServerState {
             if let Some((_, content)) = follow {
                 channel.subscription_content = content;
             }
-            let mut videos = rusty_page(
-                channel_id,
-                ChannelMediaTab::Videos,
-                &videos_channel.content,
-                &channel.name,
-            );
-            let mut shorts = shorts_result
-                .ok()
-                .map(|result| {
-                    rusty_page(
-                        channel_id,
-                        ChannelMediaTab::Shorts,
-                        &result.content,
-                        &channel.name,
-                    )
-                })
-                .unwrap_or_else(|| {
-                    empty_channel_page(channel_id, ChannelMediaTab::Shorts, "Direct YouTube")
-                });
-            let mixed_shorts = videos
-                .videos
-                .iter()
-                .filter(|video| video.is_short)
-                .cloned()
-                .collect::<Vec<_>>();
-            videos.videos.retain(|video| !video.is_short);
-            for video in mixed_shorts {
-                push_unique_video(&mut shorts.videos, video);
-            }
-            // The extractor cannot read the Shorts tab, so ask yt-dlp before
-            // falling back to guessing from the RSS feed.
-            if shorts.videos.is_empty() {
-                for video in self.ytdlp_channel_shorts(channel_id, &channel.name).await {
-                    push_unique_video(&mut shorts.videos, video);
-                }
-            }
-            if shorts.videos.is_empty()
-                && let Ok(rss) = rss_result
-            {
-                for (video, _) in self.classify_rss_videos(&channel, rss.videos).await {
-                    if video.is_short {
-                        push_unique_video(&mut shorts.videos, video);
-                    } else if video.is_live {
-                        // Added below once the live page exists.
-                    }
-                }
-            }
-            let mut live = live_result
-                .ok()
-                .map(|result| {
-                    rusty_page(
-                        channel_id,
-                        ChannelMediaTab::Live,
-                        &result.content,
-                        &channel.name,
-                    )
-                })
-                .unwrap_or_else(|| {
-                    empty_channel_page(channel_id, ChannelMediaTab::Live, "Direct YouTube")
-                });
-            // rustypipe's current channel parser loses dates/views and its
-            // synthesized sort tokens return newest for every order. Flat
-            // yt-dlp listings retain those facts, including for later pages.
-            for page in [&mut videos, &mut shorts, &mut live] {
-                if let Ok(listed) = self
-                    .channel_uploads_page(channel_id, &channel.name, page.tab, order, 0)
-                    .await
-                {
-                    *page = listed;
-                }
-            }
             self.upsert_discovered_channel(&channel).await?;
             if let Ok(info) = info_result {
                 self.store_subscriber_count(channel_id, info.subscriber_count)
                     .await?;
             }
-            for video in videos
-                .videos
-                .iter()
-                .chain(shorts.videos.iter())
-                .chain(live.videos.iter())
-            {
-                let sort = video_sort_key(video);
-                self.upsert_feed_video(video, sort).await?;
+            // Until a tab's listing arrives it shows what is at hand: the
+            // header's own Videos page, or what the catalog has of the rest.
+            let rusty_videos = rusty_page(
+                channel_id,
+                ChannelMediaTab::Videos,
+                &videos_channel.content,
+                &channel.name,
+            )
+            .videos
+            .into_iter()
+            .filter(|video| !video.is_short)
+            .collect::<Vec<_>>();
+            let catalog = catalog.unwrap_or_default();
+            let mut pages = Vec::with_capacity(3);
+            for tab in [
+                ChannelMediaTab::Videos,
+                ChannelMediaTab::Shorts,
+                ChannelMediaTab::Live,
+            ] {
+                if let Some(listed) = self
+                    .cached_channel_uploads_page(channel_id, tab, order)
+                    .await
+                {
+                    pages.push(listed);
+                    continue;
+                }
+                let placeholder = match tab {
+                    ChannelMediaTab::Videos if !rusty_videos.is_empty() => rusty_videos.clone(),
+                    _ => catalog
+                        .iter()
+                        .filter(|video| channel_media_tab_of(video) == tab)
+                        .take(CHANNEL_PAGE_SIZE)
+                        .cloned()
+                        .collect(),
+                };
+                pages.push(ChannelMediaPage {
+                    channel_id: channel_id.into(),
+                    tab,
+                    videos: placeholder,
+                    next_page: Some(crate::models::channel_first_page_token(
+                        channel_upload_order(order),
+                    )),
+                    source: "Direct YouTube".into(),
+                });
             }
+            let live = pages.pop().expect("three tabs");
+            let shorts = pages.pop().expect("three tabs");
+            let videos = pages.pop().expect("three tabs");
             return Ok(ChannelDetails {
                 channel,
                 videos,
@@ -542,9 +505,31 @@ impl AppServerState {
                 .await?
                 .map(|channel| channel.name)
                 .unwrap_or_default();
-            let page = self
+            let page = match self
                 .channel_uploads_page(channel_id, &name, tab, order, offset)
-                .await?;
+                .await
+            {
+                Ok(page) => page,
+                // A channel with no Shorts or Live tab fails here at once.
+                // That is an answer, not an error: the tab keeps what the
+                // catalog has of it, and the page stops asking.
+                Err(_) if offset == 0 => {
+                    return Ok(ChannelMediaPage {
+                        channel_id: channel_id.into(),
+                        tab,
+                        videos: self
+                            .catalog_channel_videos(channel_id, 200)
+                            .await?
+                            .into_iter()
+                            .filter(|video| channel_media_tab_of(video) == tab)
+                            .take(CHANNEL_PAGE_SIZE)
+                            .collect(),
+                        next_page: None,
+                        source: "Cache".into(),
+                    });
+                }
+                Err(error) => return Err(error),
+            };
             for video in &page.videos {
                 self.upsert_feed_video(video, video_sort_key(video)).await?;
             }
@@ -580,34 +565,43 @@ impl AppServerState {
         order: &str,
         offset: usize,
     ) -> Result<ChannelMediaPage> {
-        static UPLOADS: ServerCache<(String, String), Vec<Video>> =
-            ServerCache::new(Duration::from_secs(600), 32);
-        let tab_key = match tab {
-            ChannelMediaTab::Videos => "videos",
-            ChannelMediaTab::Shorts => "shorts",
-            ChannelMediaTab::Live => "live",
-        };
-        let mut uploads = UPLOADS
+        let listed = CHANNEL_UPLOADS
             .try_get_with(
-                (channel_id.into(), tab_key.into()),
+                (channel_id.into(), channel_tab_key(tab).into()),
                 self.ytdlp_channel_uploads(channel_id, name, tab),
             )
             .await
-            .map_err(|error| anyhow!("{error}"))?;
-        let order = match order {
-            "oldest" | "popular" | "unpopular" => order,
-            _ => "newest",
+            .map_err(|error| anyhow!("{error}"));
+        let uploads = match listed {
+            Ok(uploads) => uploads,
+            // The listing can fail on the Shorts tab where yt-dlp's Shorts
+            // extractor still reads it.
+            Err(error) if tab == ChannelMediaTab::Shorts && offset == 0 => {
+                let shorts = self.ytdlp_channel_shorts(channel_id, name).await;
+                if shorts.is_empty() {
+                    return Err(error);
+                }
+                shorts
+            }
+            Err(error) => return Err(error),
         };
-        sort_channel_uploads(&mut uploads, order);
-        let next_offset = offset.saturating_add(30);
-        Ok(ChannelMediaPage {
-            channel_id: channel_id.into(),
-            tab,
-            videos: uploads.iter().skip(offset).take(30).cloned().collect(),
-            next_page: (next_offset < uploads.len())
-                .then(|| format!("ytdlp-channel:{order}:{next_offset}")),
-            source: "Direct YouTube · yt-dlp".into(),
-        })
+        Ok(channel_uploads_slice(
+            channel_id, tab, uploads, order, offset,
+        ))
+    }
+
+    /// The first page of a tab when its listing is already cached, without
+    /// asking yt-dlp.
+    async fn cached_channel_uploads_page(
+        &self,
+        channel_id: &str,
+        tab: ChannelMediaTab,
+        order: &str,
+    ) -> Option<ChannelMediaPage> {
+        let uploads = CHANNEL_UPLOADS
+            .get(&(channel_id.to_string(), channel_tab_key(tab).to_string()))
+            .await?;
+        Some(channel_uploads_slice(channel_id, tab, uploads, order, 0))
     }
 
     pub async fn search_catalog(
@@ -767,6 +761,64 @@ impl AppServerState {
             remote_available: false,
             next_page: None,
         })
+    }
+}
+
+/// Uploads on a page of a channel tab.
+const CHANNEL_PAGE_SIZE: usize = 30;
+
+/// Each channel tab's yt-dlp listing, kept long enough that reopening a
+/// channel or paging through it does not list it again.
+static CHANNEL_UPLOADS: ServerCache<(String, String), Vec<Video>> =
+    ServerCache::new(Duration::from_secs(600), 32);
+
+fn channel_tab_key(tab: ChannelMediaTab) -> &'static str {
+    match tab {
+        ChannelMediaTab::Videos => "videos",
+        ChannelMediaTab::Shorts => "shorts",
+        ChannelMediaTab::Live => "live",
+    }
+}
+
+fn channel_media_tab_of(video: &Video) -> ChannelMediaTab {
+    if video.is_short {
+        ChannelMediaTab::Shorts
+    } else if video.is_live {
+        ChannelMediaTab::Live
+    } else {
+        ChannelMediaTab::Videos
+    }
+}
+
+fn channel_upload_order(order: &str) -> &str {
+    match order {
+        "oldest" | "popular" | "unpopular" => order,
+        _ => "newest",
+    }
+}
+
+fn channel_uploads_slice(
+    channel_id: &str,
+    tab: ChannelMediaTab,
+    mut uploads: Vec<Video>,
+    order: &str,
+    offset: usize,
+) -> ChannelMediaPage {
+    let order = channel_upload_order(order);
+    sort_channel_uploads(&mut uploads, order);
+    let next_offset = offset.saturating_add(CHANNEL_PAGE_SIZE);
+    ChannelMediaPage {
+        channel_id: channel_id.into(),
+        tab,
+        videos: uploads
+            .iter()
+            .skip(offset)
+            .take(CHANNEL_PAGE_SIZE)
+            .cloned()
+            .collect(),
+        next_page: (next_offset < uploads.len())
+            .then(|| format!("ytdlp-channel:{order}:{next_offset}")),
+        source: "Direct YouTube · yt-dlp".into(),
     }
 }
 
