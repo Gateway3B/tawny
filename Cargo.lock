@@ -3438,7 +3438,7 @@ dependencies = [
 [[package]]
 name = "g3-auth"
 version = "0.2.0"
-source = "git+https://github.com/g3techhq/g3-auth?branch=main#ad157d18b5603c6e797f01550f9c9ec09fdacc90"
+source = "git+https://github.com/g3techhq/g3-auth?branch=main#9e3b6a5d02a4fd66286786b1955c25f418be4f86"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3462,7 +3462,7 @@ dependencies = [
 [[package]]
 name = "g3-auth-macros"
 version = "0.1.0"
-source = "git+https://github.com/g3techhq/g3-auth?branch=main#ad157d18b5603c6e797f01550f9c9ec09fdacc90"
+source = "git+https://github.com/g3techhq/g3-auth?branch=main#9e3b6a5d02a4fd66286786b1955c25f418be4f86"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3507,7 +3507,7 @@ dependencies = [
 [[package]]
 name = "g3-native-plugins"
 version = "0.4.5"
-source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#e33cf2e5d4dd0ac3218f51f7f752d68ce900cb28"
+source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#1092f5b95c3599e88210d170d4458662bac95c58"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
@@ -9594,7 +9594,7 @@ checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
 
 [[package]]
 name = "tawny"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "anyhow",
  "argon2",
