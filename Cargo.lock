@@ -2033,27 +2033,6 @@ version = "0.8.0-alpha.4"
 source = "git+https://github.com/Gateway3B/dioxus?branch=main#de6a0ddee4c278813e806ac389a0191a98dcf33d"
 
 [[package]]
-name = "dioxus-cookie"
-version = "0.3.0-alpha.1"
-source = "git+https://github.com/Gateway3B/dioxus-cookie?branch=main#434f6ef75d8f757828fb790aa05890b399e8ead2"
-dependencies = [
- "aes-gcm 0.10.3",
- "android-keyring",
- "cookie_store",
- "dioxus",
- "dirs 6.0.0",
- "hex",
- "keyring",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "urlencoding",
- "web-sys",
-]
-
-[[package]]
 name = "dioxus-core"
 version = "0.8.0-alpha.4"
 source = "git+https://github.com/Gateway3B/dioxus?branch=main#de6a0ddee4c278813e806ac389a0191a98dcf33d"
@@ -3437,32 +3416,40 @@ dependencies = [
 
 [[package]]
 name = "g3-auth"
-version = "0.2.0"
-source = "git+https://github.com/g3techhq/g3-auth?branch=main#9e3b6a5d02a4fd66286786b1955c25f418be4f86"
+version = "0.3.0"
+source = "git+https://github.com/g3techhq/g3-auth?branch=main#55190cb8401e837ca1d9dd3fa9756885a2ab1d9b"
 dependencies = [
+ "aes-gcm 0.10.3",
+ "android-keyring",
  "anyhow",
  "async-trait",
  "axum",
  "axum_session",
  "axum_session_auth",
  "chrono",
- "dioxus-cookie",
+ "cookie_store",
+ "dioxus",
+ "dirs 6.0.0",
  "g3-auth-macros",
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "governor",
  "inventory",
+ "keyring",
+ "rand 0.9.5",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "surrealdb",
  "surrealdb-types",
+ "surrealdb-types-derive",
  "url",
 ]
 
 [[package]]
 name = "g3-auth-macros"
 version = "0.1.0"
-source = "git+https://github.com/g3techhq/g3-auth?branch=main#9e3b6a5d02a4fd66286786b1955c25f418be4f86"
+source = "git+https://github.com/g3techhq/g3-auth?branch=main#55190cb8401e837ca1d9dd3fa9756885a2ab1d9b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3472,7 +3459,7 @@ dependencies = [
 [[package]]
 name = "g3-cache"
 version = "0.3.0"
-source = "git+https://github.com/g3techhq/g3-cache?branch=main#b85b26aed3f5e06ab3a7e94a2b54644bd90c1245"
+source = "git+https://github.com/g3techhq/g3-cache?branch=main#f08498d631ced16c5591f2b10c05fe7e31a45860"
 dependencies = [
  "axum",
  "chrono",
@@ -3497,7 +3484,7 @@ dependencies = [
 [[package]]
 name = "g3-cache-macros"
 version = "0.1.0"
-source = "git+https://github.com/g3techhq/g3-cache?branch=main#b85b26aed3f5e06ab3a7e94a2b54644bd90c1245"
+source = "git+https://github.com/g3techhq/g3-cache?branch=main#f08498d631ced16c5591f2b10c05fe7e31a45860"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3506,8 +3493,8 @@ dependencies = [
 
 [[package]]
 name = "g3-native-plugins"
-version = "0.4.5"
-source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#1092f5b95c3599e88210d170d4458662bac95c58"
+version = "0.5.0"
+source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#9c6496ad45f9da9a8a25c6ce20e490abee09a2cd"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
@@ -3540,7 +3527,7 @@ dependencies = [
 [[package]]
 name = "g3-route-transitions"
 version = "0.6.0"
-source = "git+https://github.com/g3techhq/g3-route-transitions?branch=main#5939681a212edef4a3fee11d04ee20d735b373eb"
+source = "git+https://github.com/g3techhq/g3-route-transitions?branch=main#1a610eafaa691e9a62798f51a4f81730af1b5aa0"
 dependencies = [
  "dioxus",
  "g3-native-plugins",
@@ -3552,7 +3539,7 @@ dependencies = [
 [[package]]
 name = "g3-route-transitions-macros"
 version = "0.5.1"
-source = "git+https://github.com/g3techhq/g3-route-transitions?branch=main#5939681a212edef4a3fee11d04ee20d735b373eb"
+source = "git+https://github.com/g3techhq/g3-route-transitions?branch=main#1a610eafaa691e9a62798f51a4f81730af1b5aa0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3562,7 +3549,7 @@ dependencies = [
 [[package]]
 name = "g3-ui"
 version = "0.7.0"
-source = "git+https://github.com/g3techhq/g3-ui?branch=main#65756a29e6729e53a93832b1e7f9c9b31d8b78ef"
+source = "git+https://github.com/g3techhq/g3-ui?branch=main#487fe0b22ad1c34e191ae790a0c693e6f85a6aba"
 dependencies = [
  "cfg-if",
  "chrono",
