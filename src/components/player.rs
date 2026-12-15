@@ -13,7 +13,7 @@ use crate::{
 };
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{
-    Captions, Check, ChevronLeft, ChevronRight, Clock, EyeOff, Heart, Languages, ListVideo,
+    Captions, Check, ChevronLeft, ChevronRight, Clock, Copy, EyeOff, Heart, Languages, ListVideo,
     MessageSquare, PictureInPicture, RotateCcw, RotateCw, Share2, ThumbsDown, ThumbsUp, X,
 };
 use g3_cache::use_cached;
@@ -728,6 +728,7 @@ window[key] = {
 #[component]
 pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
     let app_state = use_context::<AppState>();
+    let plugins = use_context::<g3_native_plugins::NativePlugins>();
     // Remembered per viewer rather than per video: chosen once, every desktop
     // video opens on the wider stage. The setting is the state rather than
     // something copied into a signal at mount - the stored settings are read
@@ -1266,6 +1267,9 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                 // thumbnail on its own.
                 style: "--player-artwork: url('{video.thumbnail_url}');",
                 "data-auto-landscape": auto_landscape.to_string(),
+                // Lets fullscreen turn sideways before a stream (and so a frame
+                // size) exists; see `wantsLandscape` in the controls.
+                "data-short": is_short.to_string(),
                 if direct_stream {
                     video {
                         id: "tawny-player-media",
@@ -1430,6 +1434,26 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                                     summary { "Details" }
                                     code { class: "player-stage-detail", "{detail}" }
                                 }
+                            }
+                            Button {
+                                fill: ButtonFill::Outline,
+                                color: Color::Neutral,
+                                size: ButtonSize::Sm,
+                                start: rsx! { Copy { size: 15 } },
+                                onclick: {
+                                    let report = failure.report(&video.id);
+                                    move |_| {
+                                        let report = report.clone();
+                                        let clipboard = plugins.clipboard;
+                                        spawn(async move {
+                                            match clipboard.copy_to_clipboard(report).await {
+                                                Ok(()) => app_state.show_toast("Error copied", Color::Success),
+                                                Err(error) => app_state.show_toast(error, Color::Warning),
+                                            }
+                                        });
+                                    }
+                                },
+                                "Copy error"
                             }
                         }
                     }

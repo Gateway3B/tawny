@@ -67,6 +67,39 @@
   }
   window[Symbol.for("tawny.leave-fullscreen")] = leaveFullscreen;
 
+  /// Whether the screen can turn: a phone or tablet. On a desktop the
+  /// lock fails, but the player still counted itself as locked sideways, and
+  /// leaving fullscreen waited half a second for a turn that never came,
+  /// with the video sprung back up in the meantime.
+  function canTurn() {
+    return (
+      document.documentElement.dataset.androidApp === "true" ||
+      window.matchMedia?.("(pointer: coarse)").matches === true
+    );
+  }
+
+  /// Whether this stage's fullscreen should be sideways. The page knows a
+  /// Short from a normal video before any stream exists (`data-short`), so
+  /// the turn happens as fullscreen starts, not seconds later when the first
+  /// frame gives the video a size. Once there is a size it decides, for the
+  /// odd upright video that is not a Short.
+  function wantsLandscape(stage) {
+    if (!stage || stage.dataset.autoLandscape === "false" || !canTurn()) return false;
+    const media = stage.querySelector("video");
+    if (media?.videoWidth > 0 && media.videoHeight > 0) return media.videoWidth > media.videoHeight;
+    return stage.dataset.short === "false";
+  }
+
+  function lockLandscape(stage) {
+    landscapeLocked = true;
+    stage.querySelector("[data-player-native-landscape]")?.click();
+    // Orientation locking only exists on mobile and rejects when
+    // unsupported, so failures are ignored.
+    try {
+      screen.orientation?.lock?.("landscape")?.catch?.(() => {});
+    } catch (_) {}
+  }
+
   function toggleFullscreen(root) {
     if (fullscreenElement()) return leaveFullscreen();
     return enterFullscreenFor(root);
@@ -212,6 +245,7 @@
     // (fullscreen left while the stream resolved) or had gone left the phone
     // locked sideways, in the wide layout with its side rail.
     if (!hidden) unlockOrientation();
+    else if (!landscapeLocked && wantsLandscape(stage)) lockLandscape(stage);
     stage
       .querySelector(
         hidden ? "[data-player-native-system-bars-hide]" : "[data-player-native-system-bars-show]",
@@ -225,7 +259,9 @@
   document.addEventListener(
     "pointerdown",
     (event) => {
+      // Touch only, like the player's own drag down (see `followsDown`).
       sheetFlick =
+        event.pointerType !== "mouse" &&
         ((event.target === document.documentElement && presentingWatchSheet()) ||
           unattachedStage(event.target)) &&
         !inTopDeadZone(event.clientY)
@@ -245,8 +281,7 @@
       const stage = document.getElementById("tawny-player");
       if (!stage) return;
       // Up is fullscreen, the same as on an attached player. The system bars
-      // follow at once (`syncSystemBars`); rotation waits for the controller,
-      // which knows the video's shape.
+      // and the rotation follow at once (`syncSystemBars`).
       if (dy < 0) {
         if (!fullscreenElement()) enterFullscreenFor(stage);
         return;
@@ -1626,7 +1661,16 @@
       // Only where a swipe down will actually do something with the player:
       // the mini player's flick is a dismiss with its own motion, and a drag
       // from the top strip is the notification shade.
-      gestureStart.followsDown = !gestureStart.deadZone && !root.closest(".persistent-player.mini");
+      // Nor with a mouse: dragging a video down to put it away or leave
+      // fullscreen is a phone's gesture, and on a desktop it only got in the
+      // way. The buttons and Escape do that there.
+      gestureStart.mouse = event.pointerType === "mouse";
+      // Nor in fullscreen, where only a flick down does anything: it leaves.
+      gestureStart.followsDown =
+        !gestureStart.mouse &&
+        !gestureStart.deadZone &&
+        !fullscreenElement() &&
+        !root.closest(".persistent-player.mini");
       // A finger has no hover, so a tap is the only way to reach the controls
       // - and taking that tap as play/pause stopped the video every time
       // someone went looking for the seek bar. The bar answers the first tap,
@@ -1652,17 +1696,12 @@
       const elapsed = Date.now() - gestureStart.at;
       const startedInDeadZone = gestureStart.deadZone;
       const followedDown = gestureStart.followsDown && gestureStart.committed;
+      const mouse = gestureStart.mouse;
       gestureStart = null;
       const fullscreen = document.fullscreenElement === root;
       const minimizing =
         followedDown &&
         !fullscreen &&
-        dy > 0 &&
-        Math.abs(dy) > Math.abs(dx) &&
-        (isVerticalFlick(dx, dy, elapsed) || dragDismisses(dy));
-      const leavingFullscreen =
-        followedDown &&
-        fullscreen &&
         dy > 0 &&
         Math.abs(dy) > Math.abs(dx) &&
         (isVerticalFlick(dx, dy, elapsed) || dragDismisses(dy));
@@ -1698,11 +1737,6 @@
         controls.querySelector("[data-player-minimize]")?.click();
         return;
       }
-      if (leavingFullscreen) {
-        swallowNextClick = true;
-        leaveFullscreen();
-        return;
-      }
       if (!isVerticalFlick(dx, dy, elapsed)) return;
       // A swipe is not a tap: keep the click that follows from toggling play.
       swallowNextClick = true;
@@ -1710,6 +1744,8 @@
         // Requested straight from the handler: fullscreen needs the user
         // activation this event carries, and awaiting anything first loses it.
         if (!fullscreen) enterFullscreenFor(root);
+      } else if (mouse) {
+        // No drag down with a mouse (see `followsDown`).
       } else if (fullscreen) {
         leaveFullscreen();
       } else if (!startedInDeadZone && !root.closest(".persistent-player.mini")) {
@@ -1999,25 +2035,19 @@
       const active = fullscreenElement();
       return Boolean(active && (active === root || root.contains(active)));
     };
-    // Rotation used to be requested only from the fullscreen request's own
-    // success callback, using the dimensions read before it. So it was skipped
-    // whenever the player got to fullscreen any other way - the video-element
-    // fallback after a refused request - or before the first frame had given
-    // the video a size. Once per fullscreen, from whatever state the player
-    // is actually in, and again when the size arrives.
-    let landscapeRequested = false;
+    // Rotation is settled once per fullscreen: at once from what the page
+    // knows (a Short or not, see `wantsLandscape`), and checked again when
+    // the first frame gives the video its real shape.
+    let orientationSettled = false;
     const applyFullscreenOrientation = () => {
-      if (landscapeRequested || !isPlayerFullscreen()) return;
-      if (root.dataset.autoLandscape === "false") return;
-      if (!(video.videoWidth > video.videoHeight)) return;
-      landscapeRequested = true;
-      landscapeLocked = true;
-      root.querySelector("[data-player-native-landscape]")?.click();
-      // Orientation locking only exists on mobile and rejects when
-      // unsupported, so failures are ignored.
-      try {
-        screen.orientation?.lock?.("landscape")?.catch?.(() => {});
-      } catch (_) {}
+      if (orientationSettled || !isPlayerFullscreen()) return;
+      const sized = video.videoWidth > 0 && video.videoHeight > 0;
+      if (wantsLandscape(root)) {
+        if (!landscapeLocked) lockLandscape(root);
+      } else if (landscapeLocked && sized) {
+        unlockOrientation();
+      }
+      if (sized) orientationSettled = true;
     };
     // The window's system bars are not handled here but by `syncSystemBars`,
     // which also covers the time before a controller exists.
@@ -2026,7 +2056,7 @@
       if (fullscreen) {
         applyFullscreenOrientation();
       } else {
-        landscapeRequested = false;
+        orientationSettled = false;
         unlockOrientation();
       }
       root.classList.toggle("is-fullscreen", fullscreen);

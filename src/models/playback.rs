@@ -163,6 +163,17 @@ impl PlaybackFailure {
         self.detail = (!detail.trim().is_empty()).then_some(detail);
         self
     }
+
+    /// The whole failure as plain text, for pasting into a bug report: the
+    /// stage folds the detail away and the text there cannot be selected
+    /// (a drag on it minimizes the player).
+    pub fn report(&self, video_id: &str) -> String {
+        let mut lines = vec![format!("{}: {}", self.origin.label(), self.summary)];
+        lines.extend(self.remedy.clone());
+        lines.extend(self.detail.clone());
+        lines.push(format!("Video: https://www.youtube.com/watch?v={video_id}"));
+        lines.join("\n")
+    }
 }
 
 impl std::fmt::Display for PlaybackFailure {
@@ -182,3 +193,19 @@ impl std::fmt::Display for PlaybackFailure {
 // channel and video the instance has met) stays on the server; each screen
 // asks for the videos it shows. See docs/architecture.md.
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::{PlaybackFailure, PlaybackFailureOrigin};
+
+    #[test]
+    fn a_copied_failure_carries_everything_the_stage_shows() {
+        let failure = PlaybackFailure::new(PlaybackFailureOrigin::Bug, "It broke.")
+            .remedy("Report it.")
+            .detail("HTTP 403");
+        assert_eq!(
+            failure.report("abc123"),
+            "Tawny bug: It broke.\nReport it.\nHTTP 403\nVideo: https://www.youtube.com/watch?v=abc123"
+        );
+    }
+}

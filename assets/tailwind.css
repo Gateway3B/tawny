@@ -697,10 +697,6 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
-.persistent-player-stage .player-stage-status {
-  user-select: text;
-  -webkit-user-select: text;
-}
 .persistent-player-stage video {
   transform: scale(calc(1 + var(--player-swipe-progress, 0) * 0.12));
   transform-origin: center;
@@ -711,13 +707,13 @@ body {
 .persistent-player-stage:not(.player-swiping) video {
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.persistent-player-stage:fullscreen[style*="--player-swipe-drop"] > * {
+.persistent-player-stage:fullscreen[style*="--player-swipe-drop"] :is(video, iframe) {
   transform: translateY(var(--player-swipe-drop));
 }
-.persistent-player-stage:fullscreen[style*="--player-swipe-drop"]:not(.player-swiping) > * {
+.persistent-player-stage:fullscreen[style*="--player-swipe-drop"]:not(.player-swiping) :is(video, iframe) {
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-html:not([data-route-transition="present-sheet"]) .persistent-player.expanded .persistent-player-stage[style*="--player-swipe-drop"] {
+html:not([data-route-transition="present-sheet"]) .persistent-player.expanded .persistent-player-stage[style*="--player-swipe-drop"]:not(.player-leaving-fullscreen) {
   z-index: 1;
   transform: translateY(var(--player-swipe-drop));
 }
@@ -888,19 +884,6 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
     width: 100%;
     max-width: none;
     margin: 0;
-  }
-  .persistent-player.expanded {
-    width: 100%;
-    margin: 0;
-    background: var(--g3-color-bg);
-  }
-  .persistent-player.expanded:not(.theater-mode) .persistent-player-stage {
-    width: min(100%, 1180px);
-    margin: 0 auto;
-  }
-  .player-detail-content {
-    width: 100%;
-    padding-inline: max(0px, calc((100% - 1180px) / 2));
   }
 }
 .persistent-player-stage:focus-visible {
@@ -1651,41 +1634,6 @@ html[data-route-transition-platform="material"][data-route-transition="present-s
 }
 html[data-route-transition-platform="material"][data-route-transition="dismiss-sheet"]::view-transition-old( player ):only-child {
   animation: tawny-player-md-fall var(--route-transition-material-sheet-dismiss-duration) var(--route-transition-material-accelerate) both !important;
-}
-html[data-route-transition="present-sheet"][data-route-transition-to^="/watch/"] .persistent-player.expanded, html[data-route-transition="dismiss-sheet"][data-route-transition-from^="/watch/"] .persistent-player.expanded {
-  view-transition-name: player-backdrop;
-}
-html[data-route-transition="present-sheet"]::view-transition-group(player-backdrop), html[data-route-transition="dismiss-sheet"]::view-transition-group(player-backdrop) {
-  z-index: 2;
-  animation: none !important;
-}
-html[data-route-transition-platform="ios"][data-route-transition="present-sheet"]::view-transition-new( player-backdrop ) {
-  animation: tawny-player-ios-rise var(--route-transition-sheet-duration) var(--route-transition-ios-ease) both !important;
-}
-html[data-route-transition-platform="ios"][data-route-transition="dismiss-sheet"]::view-transition-old( player-backdrop ) {
-  animation: tawny-player-ios-fall var(--route-transition-sheet-duration) var(--route-transition-ios-ease) both !important;
-}
-html[data-route-transition-platform="material"][data-route-transition="present-sheet"]::view-transition-new( player-backdrop ) {
-  animation: tawny-player-backdrop-in var(--route-transition-sheet-duration) var(--route-transition-material-decelerate) both !important;
-}
-html[data-route-transition-platform="material"][data-route-transition="dismiss-sheet"]::view-transition-old( player-backdrop ) {
-  animation: tawny-player-backdrop-out var(--route-transition-material-sheet-dismiss-duration) var(--route-transition-material-accelerate) both !important;
-}
-@keyframes tawny-player-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes tawny-player-backdrop-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 @keyframes tawny-player-ios-rise {
   from {

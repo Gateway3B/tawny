@@ -274,12 +274,8 @@ body {
      button started a selection, and the bar's labels and times lit up. */
   user-select: none;
   -webkit-user-select: none;
-}
-
-/* Except a failure's explanation, which is worth copying into a report. */
-.persistent-player-stage .player-stage-status {
-  user-select: text;
-  -webkit-user-select: text;
+  /* A failure's text too: the drag that minimizes starts on it, and a
+     selection lit up under the finger. */
 }
 
 /* The video follows the finger while swiping up, the way YouTube's does, so
@@ -294,17 +290,6 @@ body {
 }
 
 .persistent-player-stage:not(.player-swiping) video {
-  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-/* Fullscreen pins the stage itself (the browser's own `transform: none
-   !important` on a fullscreen element), so a drag down moves what is in it
-   instead: the video and the controls over it. */
-.persistent-player-stage:fullscreen[style*="--player-swipe-drop"] > * {
-  transform: translateY(var(--player-swipe-drop));
-}
-
-.persistent-player-stage:fullscreen[style*="--player-swipe-drop"]:not(.player-swiping) > * {
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -539,27 +524,6 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
     width: 100%;
     max-width: none;
     margin: 0;
-  }
-
-  /* The watch page is a sheet over the page it was opened from, so it has to
-     be as wide as that page. With the player and the details both bounded to
-     1180px, the sheet that rose was a centred strip, and the page being
-     covered showed on either side of it until the slide had finished. The
-     boxes span the column and paint it; what is inside them stays bounded. */
-  .persistent-player.expanded {
-    width: 100%;
-    margin: 0;
-    background: var(--g3-color-bg);
-  }
-
-  .persistent-player.expanded:not(.theater-mode) .persistent-player-stage {
-    width: min(100%, 1180px);
-    margin: 0 auto;
-  }
-
-  .player-detail-content {
-    width: 100%;
-    padding-inline: max(0px, calc((100% - 1180px) / 2));
   }
 }
 
@@ -1705,74 +1669,6 @@ html[data-route-transition-platform="material"][data-route-transition="dismiss-s
 ):only-child {
   animation: tawny-player-md-fall var(--route-transition-material-sheet-dismiss-duration)
     var(--route-transition-material-accelerate) both !important;
-}
-
-/* The column around the stage. The stage is lifted out as `player`, so what
-   is left of the player's box - the page-coloured margins either side of the
-   video on a wide layout - would otherwise stay in the new base snapshot,
-   which a sheet transition hides, and the page being covered showed through
-   them. Named, it comes in with the sheet, beneath the stage's own morph. */
-html[data-route-transition="present-sheet"][data-route-transition-to^="/watch/"]
-.persistent-player.expanded,
-html[data-route-transition="dismiss-sheet"][data-route-transition-from^="/watch/"]
-  .persistent-player.expanded {
-  view-transition-name: player-backdrop;
-}
-
-html[data-route-transition="present-sheet"]::view-transition-group(player-backdrop),
-html[data-route-transition="dismiss-sheet"]::view-transition-group(player-backdrop) {
-  z-index: 2;
-  animation: none !important;
-}
-
-html[data-route-transition-platform="ios"][data-route-transition="present-sheet"]::view-transition-new(
-  player-backdrop
-) {
-  animation: tawny-player-ios-rise var(--route-transition-sheet-duration)
-    var(--route-transition-ios-ease) both !important;
-}
-
-html[data-route-transition-platform="ios"][data-route-transition="dismiss-sheet"]::view-transition-old(
-  player-backdrop
-) {
-  animation: tawny-player-ios-fall var(--route-transition-sheet-duration)
-    var(--route-transition-ios-ease) both !important;
-}
-
-html[data-route-transition-platform="material"][data-route-transition="present-sheet"]::view-transition-new(
-  player-backdrop
-) {
-  animation: tawny-player-backdrop-in var(--route-transition-sheet-duration)
-    var(--route-transition-material-decelerate) both !important;
-}
-
-html[data-route-transition-platform="material"][data-route-transition="dismiss-sheet"]::view-transition-old(
-  player-backdrop
-) {
-  animation: tawny-player-backdrop-out var(--route-transition-material-sheet-dismiss-duration)
-    var(--route-transition-material-accelerate) both !important;
-}
-
-/* Material's sheet travels a share of its own height while it fades, and the
-   details below the stage are a different height from the margins beside it,
-   so no one distance keeps the two edges together. The margins only fade, on
-   the sheet's curve, which is the part of the motion that reads. */
-@keyframes tawny-player-backdrop-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes tawny-player-backdrop-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 
 @keyframes tawny-player-ios-rise {
