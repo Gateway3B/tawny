@@ -3494,7 +3494,7 @@ dependencies = [
 [[package]]
 name = "g3-native-plugins"
 version = "0.5.0"
-source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#9c6496ad45f9da9a8a25c6ce20e490abee09a2cd"
+source = "git+https://github.com/g3techhq/g3-native-plugins?branch=main#e1fad977c350aacbaee1a425e19624927ea074f7"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
