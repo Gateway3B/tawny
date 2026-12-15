@@ -5,10 +5,9 @@ C:/Users/Matthew/Documents/Files/Projects/.cargo/config.toml.
 Cargo discovers that file when invoked from a project beneath it. It patches
 the g3 crates, the Dioxus crates and the ecosystem forks using absolute paths.
 
-`Cargo.toml` names each shared crate by its crates.io version and puts its
-remote under `[patch.crates-io]`: the Dioxus crates (dioxus-timers among them),
-dioxus-cookie from its Gateway3B fork, and the g3 crates from
-`g3techhq/<crate>` `main`, since nothing is published until Dioxus 0.8.0. A
+`Cargo.toml` names each shared crate by its crates.io version. The g3 crates
+come from crates.io; the Dioxus crates (dioxus-timers among them) come from the
+Gateway3B fork under `[patch.crates-io]` until Dioxus 0.8.0 is published. A
 config patch overrides a manifest patch for the same crate, so local builds use
 the sibling checkouts and CI and Docker use the remotes.
 
