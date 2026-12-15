@@ -233,8 +233,6 @@ lazy-js-bundle = { git = "https://github.com/Gateway3B/dioxus", branch = "main" 
 # dioxus-icons 0.2.0-alpha.4 asks crates.io for these.
 dioxus-core = { git = "https://github.com/Gateway3B/dioxus", branch = "main" }
 dioxus-vdom = { git = "https://github.com/Gateway3B/dioxus", branch = "main" }
-# g3-auth's desktop and mobile cookie stores; no 0.8 release upstream.
-dioxus-cookie = { git = "https://github.com/Gateway3B/dioxus-cookie", branch = "main" }
 # Replaces dioxus-sdk-time; part of the Dioxus repo since 0.8.0-alpha.4.
 dioxus-timers = { git = "https://github.com/Gateway3B/dioxus", branch = "main" }
 # g3 crates are not published until Dioxus 0.8.0:
