@@ -259,9 +259,7 @@
   document.addEventListener(
     "pointerdown",
     (event) => {
-      // Touch only, like the player's own drag down (see `followsDown`).
       sheetFlick =
-        event.pointerType !== "mouse" &&
         ((event.target === document.documentElement && presentingWatchSheet()) ||
           unattachedStage(event.target)) &&
         !inTopDeadZone(event.clientY)
@@ -1661,16 +1659,9 @@
       // Only where a swipe down will actually do something with the player:
       // the mini player's flick is a dismiss with its own motion, and a drag
       // from the top strip is the notification shade.
-      // Nor with a mouse: dragging a video down to put it away or leave
-      // fullscreen is a phone's gesture, and on a desktop it only got in the
-      // way. The buttons and Escape do that there.
-      gestureStart.mouse = event.pointerType === "mouse";
-      // Nor in fullscreen, where only a flick down does anything: it leaves.
+      // Nor in fullscreen, where the screen never moves: a flick down leaves.
       gestureStart.followsDown =
-        !gestureStart.mouse &&
-        !gestureStart.deadZone &&
-        !fullscreenElement() &&
-        !root.closest(".persistent-player.mini");
+        !gestureStart.deadZone && !fullscreenElement() && !root.closest(".persistent-player.mini");
       // A finger has no hover, so a tap is the only way to reach the controls
       // - and taking that tap as play/pause stopped the video every time
       // someone went looking for the seek bar. The bar answers the first tap,
@@ -1696,7 +1687,6 @@
       const elapsed = Date.now() - gestureStart.at;
       const startedInDeadZone = gestureStart.deadZone;
       const followedDown = gestureStart.followsDown && gestureStart.committed;
-      const mouse = gestureStart.mouse;
       gestureStart = null;
       const fullscreen = document.fullscreenElement === root;
       const minimizing =
@@ -1744,8 +1734,6 @@
         // Requested straight from the handler: fullscreen needs the user
         // activation this event carries, and awaiting anything first loses it.
         if (!fullscreen) enterFullscreenFor(root);
-      } else if (mouse) {
-        // No drag down with a mouse (see `followsDown`).
       } else if (fullscreen) {
         leaveFullscreen();
       } else if (!startedInDeadZone && !root.closest(".persistent-player.mini")) {
