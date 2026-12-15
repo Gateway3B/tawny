@@ -23,9 +23,32 @@ pub fn launch() -> ! {
         );
         #[cfg(target_os = "windows")]
         let window = window.with_menu(None);
+        // Kept for `/__tawny/fullscreen`, which runs off the UI thread.
+        let window = window.with_on_window(|window, _| {
+            let _ = WINDOW.set(window);
+        });
         config.with_desktop_config(window)
     };
     dioxus::hosted::launch(config)
+}
+
+/// The app's window. The WebView's own fullscreen stops at the window's
+/// client area, so the video sat under the title bar and above the taskbar;
+/// the page asks the host for the window as well (`/__tawny/fullscreen`).
+#[cfg(feature = "desktop")]
+static WINDOW: std::sync::OnceLock<std::sync::Arc<dioxus::desktop::tao::window::Window>> =
+    std::sync::OnceLock::new();
+
+#[cfg(feature = "desktop")]
+fn set_window_fullscreen(fullscreen: bool) -> Result<(), String> {
+    use dioxus::desktop::tao::window::Fullscreen;
+
+    let window = WINDOW
+        .get()
+        .ok_or_else(|| "The app window is not open yet".to_string())?;
+    // On the monitor the window is on, as the native desktop build does it.
+    window.set_fullscreen(fullscreen.then(|| Fullscreen::Borderless(window.current_monitor())));
+    Ok(())
 }
 
 /// Tawny's host routes, under `/__tawny/`: what the hosted page cannot do
@@ -55,10 +78,24 @@ mod routes {
             .route("/__tawny/resolve", post(resolve))
             .route("/__tawny/export/begin", post(export_begin))
             .route("/__tawny/export/finish", post(export_finish));
+        #[cfg(feature = "desktop")]
+        let router = router.route("/__tawny/fullscreen", post(fullscreen));
         router
             .route("/__tawny/store", post(store))
             .route("/__tawny/updater", get(updater).post(updater))
             .route("/__tawny/updater/act", post(updater_act))
+    }
+
+    #[cfg(feature = "desktop")]
+    #[derive(Deserialize)]
+    struct Fullscreen {
+        fullscreen: bool,
+    }
+
+    #[cfg(feature = "desktop")]
+    /// The window follows the player into and out of fullscreen.
+    async fn fullscreen(Json(request): Json<Fullscreen>) -> Json<Value> {
+        answer(super::set_window_fullscreen(request.fullscreen))
     }
 
     fn answer<T: serde::Serialize>(result: Result<T, String>) -> Json<Value> {
