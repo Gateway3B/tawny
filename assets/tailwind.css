@@ -707,13 +707,7 @@ body {
 .persistent-player-stage:not(.player-swiping) video {
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.persistent-player-stage:fullscreen[style*="--player-swipe-drop"] :is(video, iframe) {
-  transform: translateY(var(--player-swipe-drop));
-}
-.persistent-player-stage:fullscreen[style*="--player-swipe-drop"]:not(.player-swiping) :is(video, iframe) {
-  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-html:not([data-route-transition="present-sheet"]) .persistent-player.expanded .persistent-player-stage[style*="--player-swipe-drop"]:not(.player-leaving-fullscreen) {
+html:not([data-route-transition="present-sheet"]) .persistent-player.expanded .persistent-player-stage[style*="--player-swipe-drop"] {
   z-index: 1;
   transform: translateY(var(--player-swipe-drop));
 }
