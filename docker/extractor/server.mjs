@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const Event = Object.freeze({
+  BOT_CHECK_RETRIED: "bot_check_retried",
   EXTRACTION_FAILED: "extraction_failed",
   REQUEST_FAILED: "request_failed",
   SERVICE_STARTED: "service_started",
@@ -76,7 +77,22 @@ export class Slots {
   }
 }
 
-export function buildVideoCommand(videoId) {
+/// Clients asked in turn when YouTube answers a run with its bot check, the
+/// same ones the app asks on its own (`TOKENLESS_PLAYER_CLIENTS` in
+/// `src/server/ytdlp.rs`). Measured 2026-12-15 with yt-dlp 2026.12.12 and the
+/// 2.0.2 provider: yt-dlp's own choice (`tv_samsung`, `visionos`, which take
+/// no PO token) met the bot check on half of a server's requests and
+/// `android_sdkless` on one in eight, the next try usually playing. One run
+/// each: asked together, yt-dlp keeps one copy of an itag the two share, and
+/// `web_embedded`'s copy 403'd.
+export const BOT_CHECK_FALLBACK_CLIENTS = ["android_sdkless", "web_embedded"];
+
+/// Whether yt-dlp's error is YouTube's "confirm you're not a bot".
+export function isBotCheck(stderr) {
+  return /not a bot/i.test(stderr);
+}
+
+export function buildVideoCommand(videoId, playerClient = null) {
   if (!VIDEO_ID.test(videoId)) {
     throw new RangeError("invalid YouTube video id");
   }
@@ -95,7 +111,9 @@ export function buildVideoCommand(videoId) {
     // service was written and now returns "Video unavailable", which left
     // playback falling back to gated URLs that serve about a minute before
     // returning 403. yt-dlp tracks which clients YouTube currently accepts;
-    // pinning one opts out of that and silently rots.
+    // pinning one opts out of that and silently rots. A client is named only
+    // for the fallbacks after a bot check (`BOT_CHECK_FALLBACK_CLIENTS`).
+    ...(playerClient ? ["--extractor-args", `youtube:player_client=${playerClient}`] : []),
     `https://www.youtube.com/watch?v=${videoId}`,
   ];
 }
@@ -323,6 +341,7 @@ export function createService({
     const shortsRoute = /^\/v1\/channels\/([^/]*)\/shorts$/.exec(path);
     const uploadsRoute = /^\/v1\/channels\/([^/]*)\/uploads\/([^/]*)$/.exec(path);
     let command;
+    let fallbacks = [];
     if (path.startsWith(videoPrefix)) {
       const resourceId = path.slice(videoPrefix.length);
       if (!VIDEO_ID.test(resourceId)) {
@@ -334,6 +353,7 @@ export function createService({
         return;
       }
       command = buildVideoCommand(resourceId);
+      fallbacks = BOT_CHECK_FALLBACK_CLIENTS.map((client) => buildVideoCommand(resourceId, client));
     } else if (shortsRoute) {
       const resourceId = shortsRoute[1];
       if (!CHANNEL_ID.test(resourceId)) {
@@ -361,7 +381,20 @@ export function createService({
     }
     let result;
     try {
-      result = await run(command);
+      // The tries share one extraction limit, so Tawny's wait for an answer
+      // still covers the queue plus all of them.
+      const deadline = Date.now() + EXTRACTION_TIMEOUT_SECONDS * 1000;
+      result = await run(command, EXTRACTION_TIMEOUT_SECONDS);
+      for (const fallback of fallbacks) {
+        const left = Math.floor((deadline - Date.now()) / 1000);
+        const refused =
+          !result.timedOut &&
+          result.returncode !== 0 &&
+          isBotCheck(new TextDecoder().decode(result.stderr));
+        if (!refused || left < 5) break;
+        log(Event.BOT_CHECK_RETRIED);
+        result = await run(fallback, left);
+      }
     } finally {
       slots.release();
     }

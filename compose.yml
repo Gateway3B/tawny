@@ -37,7 +37,7 @@ services:
     restart: unless-stopped
 
   pot-provider:
-    image: brainicism/bgutil-ytdlp-pot-provider:${POT_PROVIDER_VERSION:-2.0.0}
+    image: brainicism/bgutil-ytdlp-pot-provider:${POT_PROVIDER_VERSION:-2.0.2}
     init: true
     ports:
       - "127.0.0.1:${POT_PROVIDER_PORT:-4416}:4416"
@@ -57,8 +57,8 @@ services:
     build:
       context: ./docker/extractor
       args:
-        YTDLP_VERSION: ${YTDLP_VERSION:-2026.8.19}
-        POT_PROVIDER_VERSION: ${POT_PROVIDER_VERSION:-2.0.0}
+        YTDLP_VERSION: ${YTDLP_VERSION:-2026.12.12}
+        POT_PROVIDER_VERSION: ${POT_PROVIDER_VERSION:-2.0.2}
     environment:
       PO_TOKEN_PROVIDER_URL: http://pot-provider:4416
       MAX_CONCURRENT_EXTRACTIONS: ${YTDLP_CONCURRENCY:-2}

@@ -95,32 +95,35 @@ const TOKENLESS_PLAYER_CLIENTS: [&str; 2] = ["android_sdkless", "web_embedded"];
 /// The yt-dlp runs to try for one video, each a set of extra arguments, until
 /// one answers.
 ///
-/// With a PO-token provider, one run through it. With none (a server whose
+/// With a PO-token provider, a run through it first, then the clients that
+/// need no token: YouTube answers a good share of single runs with its bot
+/// check, and the next client usually plays (the extractor sidecar does the
+/// same, `BOT_CHECK_FALLBACK_CLIENTS`). With none (a server whose
 /// provider container is down, or a desktop app's own backend, which has
 /// none), one run per client that needs no token. Node is enabled for
 /// YouTube's JavaScript challenges because it is the runtime a machine that
 /// builds Tawny already has; yt-dlp keeps Deno, its default, if that is
 /// installed instead.
 pub(crate) fn ytdlp_client_attempts(provider_url: Option<&str>) -> Vec<Vec<String>> {
+    let tokenless = TOKENLESS_PLAYER_CLIENTS.iter().map(|client| {
+        vec![
+            "--extractor-args".into(),
+            format!("youtube:player_client={client}"),
+            "--js-runtimes".into(),
+            "node".into(),
+        ]
+    });
     let Some(provider_url) = provider_url else {
-        return TOKENLESS_PLAYER_CLIENTS
-            .iter()
-            .map(|client| {
-                vec![
-                    "--extractor-args".into(),
-                    format!("youtube:player_client={client}"),
-                    "--js-runtimes".into(),
-                    "node".into(),
-                ]
-            })
-            .collect();
+        return tokenless.collect();
     };
-    vec![vec![
+    std::iter::once(vec![
         "--extractor-args".into(),
         format!("youtubepot-bgutilhttp:base_url={provider_url}"),
         "--extractor-args".into(),
         "youtube:player_client=mweb".into(),
-    ]]
+    ])
+    .chain(tokenless)
+    .collect()
 }
 
 /// A stream URL yt-dlp extracted, keyed by itag.
@@ -812,6 +815,9 @@ pub(crate) fn classify_ytdlp_error(stderr: &str) -> PlaybackFailure {
                  in a country where the uploader allows it.",
         )
     } else if has(&["not a bot"]) {
+        // Retried by the player: most of these are one request YouTube
+        // refused (a PO token it did not take), and asking again a moment
+        // later plays. A real block still shows after the player's retries.
         PlaybackFailure::new(
             Youtube,
             "YouTube has flagged the server as a bot and is refusing to serve it.",
@@ -821,6 +827,7 @@ pub(crate) fn classify_ytdlp_error(stderr: &str) -> PlaybackFailure {
              lift within hours. If it persists, the server's IP address is blocked and \
              extraction has to go through another one.",
         )
+        .retryable()
     } else if has(&["private video"]) {
         PlaybackFailure::new(Youtube, "This video is private.").remedy(
             "Only accounts the uploader invited can watch it; Tawny has no YouTube account.",
@@ -1089,6 +1096,15 @@ mod retry_tests {
         assert!(busy.retryable);
         assert!(extraction_timed_out().retryable);
         assert!(classify_ytdlp_error("ERROR: HTTP Error 429: Too Many Requests").retryable);
+    }
+
+    #[test]
+    fn a_bot_check_is_retried_by_the_player() {
+        let flagged = classify_ytdlp_error(
+            "ERROR: [youtube] abcdefghijk: Sign in to confirm you\u{2019}re not a bot.",
+        );
+        assert!(flagged.summary.contains("bot"));
+        assert!(flagged.retryable);
     }
 
     #[test]

@@ -1407,15 +1407,19 @@ mod tests {
                 |attempt| attempt.ends_with(&["--js-runtimes".to_string(), "node".to_string()])
             )
         );
+        // Through the provider first, then the same tokenless clients for a
+        // bot check.
+        let provided = ytdlp_client_attempts(Some("http://127.0.0.1:4416"));
         assert_eq!(
-            ytdlp_client_attempts(Some("http://127.0.0.1:4416")),
-            vec![vec![
+            provided[0],
+            vec![
                 "--extractor-args",
                 "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416",
                 "--extractor-args",
                 "youtube:player_client=mweb",
-            ]]
+            ]
         );
+        assert_eq!(provided[1..], tokenless[..]);
     }
 
     #[test]

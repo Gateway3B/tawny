@@ -68,7 +68,7 @@ services:
     restart: unless-stopped
 
   pot-provider:
-    image: brainicism/bgutil-ytdlp-pot-provider:${POT_PROVIDER_VERSION:-2.0.0}
+    image: brainicism/bgutil-ytdlp-pot-provider:${POT_PROVIDER_VERSION:-2.0.2}
     container_name: tawny-pot-provider
     init: true
     healthcheck:

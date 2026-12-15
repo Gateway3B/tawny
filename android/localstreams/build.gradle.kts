@@ -56,8 +56,8 @@ extensions.configure<com.chaquo.python.ChaquopyExtension>("chaquopy") {
         pip {
             // Pinned to what the server's extractor sidecar runs, so the two
             // resolve alike. `tawny_local.py` reaches into its internals.
-            install("yt-dlp==2026.8.19")
-            install("yt-dlp-ejs==0.8.0")
+            install("yt-dlp==2026.12.12")
+            install("yt-dlp-ejs==0.9.0")
             install("certifi")
         }
     }

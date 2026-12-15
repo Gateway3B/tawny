@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildChannelShortsCommand,
   buildChannelUploadsCommand,
+  BOT_CHECK_FALLBACK_CLIENTS,
   buildVideoCommand,
   createService,
   pluginVersion,
@@ -141,6 +142,83 @@ async function withService(options, body) {
   }
   return { events, errors };
 }
+
+describe("bot checks", () => {
+  const refused = {
+    timedOut: false,
+    returncode: 1,
+    stdout: Buffer.alloc(0),
+    stderr: Buffer.from("ERROR: [youtube] aNXB-8Aqt88: Sign in to confirm you\u2019re not a bot."),
+  };
+  const played = { timedOut: false, returncode: 0, stdout: Buffer.from('{"formats":[]}') };
+
+  test("a bot check is asked again through the next client, which plays", async () => {
+    const commands = [];
+    const { events } = await withService(
+      {
+        isProviderReady: async () => true,
+        run: async (command) => {
+          commands.push(command);
+          return commands.length === 1 ? refused : played;
+        },
+      },
+      async (port) => {
+        const response = await get(port, "/v1/videos/aNXB-8Aqt88");
+        assert.equal(response.status, 200);
+      },
+    );
+    assert.deepEqual(commands, [
+      buildVideoCommand("aNXB-8Aqt88"),
+      buildVideoCommand("aNXB-8Aqt88", BOT_CHECK_FALLBACK_CLIENTS[0]),
+    ]);
+    assert.deepEqual(events, ["bot_check_retried"]);
+  });
+
+  test("a bot check on every client is passed on to Tawny", async () => {
+    let runs = 0;
+    await withService(
+      {
+        isProviderReady: async () => true,
+        run: async () => {
+          runs += 1;
+          return refused;
+        },
+      },
+      async (port) => {
+        const response = await get(port, "/v1/videos/aNXB-8Aqt88");
+        assert.equal(response.status, 502);
+        assert.match(JSON.parse(response.body).ytdlp_error, /not a bot/);
+      },
+    );
+    assert.equal(runs, 1 + BOT_CHECK_FALLBACK_CLIENTS.length);
+  });
+
+  test("any other failure is not asked again", async () => {
+    let runs = 0;
+    await withService(
+      {
+        isProviderReady: async () => true,
+        run: async () => {
+          runs += 1;
+          return {
+            ...refused,
+            stderr: Buffer.from("ERROR: [youtube] aNXB-8Aqt88: Video unavailable"),
+          };
+        },
+      },
+      async (port) => {
+        assert.equal((await get(port, "/v1/videos/aNXB-8Aqt88")).status, 502);
+      },
+    );
+    assert.equal(runs, 1);
+  });
+
+  test("a fallback names its client; the first try leaves it to yt-dlp", () => {
+    const fallback = buildVideoCommand("aNXB-8Aqt88", "android_sdkless");
+    assert.ok(fallback.includes("youtube:player_client=android_sdkless"));
+    assert.ok(fallback.some((value) => value.startsWith("youtubepot-bgutilhttp:base_url=")));
+  });
+});
 
 describe("privacy of logs", () => {
   test("a failed extraction keeps private diagnostics out of logs", async () => {
