@@ -18,6 +18,8 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { cargoTargetDir } from "./cargo-target.mjs";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
 const platform = args[0];
@@ -70,7 +72,7 @@ function build(target, linkArgs, env = {}) {
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
-  return join(root, "target", ...(target ? [target] : []), profile);
+  return join(cargoTargetDir(root), ...(target ? [target] : []), profile);
 }
 
 function place(built, dir, name) {
@@ -96,6 +98,15 @@ function desktop() {
         : [ELF_SHARED, "tawny", "libtawny_backend.so"];
   const built = join(build(null, linkArgs), file);
   const placed = place(built, join(root, "target", "device-backend"), name);
+  // A release drops the local symbols, 206 MB to 180 MB; the two entry
+  // points are global and stay. The macOS bundle (Contents/Frameworks) and its
+  // update archive carry this copy.
+  if (release && process.platform === "darwin") {
+    const strip = spawnSync("strip", ["-x", placed], { stdio: "inherit" });
+    if (strip.status !== 0) {
+      process.exit(strip.status ?? 1);
+    }
+  }
   console.log(`\n${placed}\nRun the desktop app with TAWNY_BACKEND_LIBRARY set to it.`);
 }
 

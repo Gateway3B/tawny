@@ -28,8 +28,9 @@ script = []
 [bundle]
 identifier = "net.gateway3.tawny"
 publisher = "Gateway3"
-# The full-bleed master; dx renders the Android launcher icons from it. iOS
-# uses `[ios] icon`, and assets/icon/icon-512.png is the Play listing icon.
+# The full-bleed master; dx renders the Android launcher icons and the macOS
+# .icns from it. iOS uses `[ios] icon`, and assets/icon/icon-512.png is the
+# Play listing icon.
 icon = ["assets/icon/icon.svg"]
 category = "Entertainment"
 # The device backend ("On this device", docs/device-backend.md), installed
@@ -41,6 +42,13 @@ resources = ["target/device-backend/tawny_backend.dll"]
 short_description = "A calm, local-first YouTube client."
 long_description = "Tawny is a self-hosted YouTube client for personal home labs, on mobile, web, and desktop."
 
+[bundle.macos]
+# The device backend, in Contents/Frameworks/ where the app looks for it on
+# macOS (src/device_backend/host.rs). `just backend-desktop --release` builds
+# it; dx only warns when it is missing, so `just release-build` checks the
+# bundle has it.
+frameworks = ["target/device-backend/libtawny_backend.dylib"]
+
 [bundle.windows]
 icon_path = "assets/icon/icon.ico"
 # Every Windows 10 and 11 already has WebView2. dx's default embeds Microsoft's
@@ -51,6 +59,14 @@ webview_install_mode = { EmbedBootstrapper = { silent = true } }
 
 [bundle.windows.nsis]
 installer_icon = "assets/icon/icon.ico"
+
+[hosted.page_updates]
+# Over-the-air pages (docs/releases.md): the host reads `pages` from the same
+# release feed the app updater reads, takes the entry for its platform, checks
+# it against the release key (the public half of `UPDATER_PUBLIC_KEY` in
+# src/updater.rs) and serves it from the next launch.
+endpoint = "https://github.com/Gateway3B/tawny/releases/latest/download/latest.json"
+pubkey = "RWRzkViF1kIZmg3FaW1x7GImyBZtm0cHfRHx6ZpZEUAGc03N+WZdZya8"
 
 [permissions]
 # A home-lab server is usually on the viewer's own network, and iOS asks before

@@ -7,10 +7,13 @@
 // Tawny on this device" answers that this build has none, which is how 0.1.7
 // shipped: the release steps built the APK without the library, and nothing
 // failed. The Windows installer is NSIS-compressed and cannot be listed here;
-// `scripts/release-build.mjs` checks the NSIS script dx compiled it from.
+// `scripts/release-build.mjs` checks the NSIS script dx compiled it from. The
+// macOS files are built on a Mac and copied in: optional, but complete when
+// there, with the backend inside the app the updater installs.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 /** The names of the entries in a zip file (an APK is one). */
 export function zipEntries(buffer) {
@@ -41,6 +44,103 @@ export function zipEntries(buffer) {
     at += 46 + nameLength + extraLength + commentLength;
   }
   return names;
+}
+
+/**
+ * The paths in a gzipped tar file (the macOS updater archive), directories
+ * with their trailing slash as tar writes them. Long names come in a pax or
+ * GNU header before their entry, or split across the ustar prefix.
+ */
+export function tarGzEntries(buffer) {
+  const tar = gunzipSync(buffer);
+  const names = [];
+  let longName;
+  let at = 0;
+  while (at + 512 <= tar.length) {
+    const header = tar.subarray(at, at + 512);
+    if (header.every((byte) => byte === 0)) {
+      break;
+    }
+    const field = (start, length) =>
+      header.toString("utf8", start, start + length).replace(/\0.*$/s, "");
+    const size = Number.parseInt(field(124, 12).trim() || "0", 8);
+    const type = String.fromCharCode(header[156] || 48);
+    const body = tar.subarray(at + 512, at + 512 + size);
+    if (type === "x") {
+      longName = /(?:^|\n)\d+ path=([^\n]*)\n/.exec(body.toString("utf8"))?.[1] ?? longName;
+    } else if (type === "L") {
+      longName = body.toString("utf8").replace(/\0.*$/s, "");
+    } else if (type !== "g") {
+      const prefix = header.toString("utf8", 257, 263).startsWith("ustar") ? field(345, 155) : "";
+      names.push(longName ?? (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)));
+      longName = undefined;
+    }
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return names;
+}
+
+/** What is wrong with the macOS updater archive's entries, if anything. */
+export function macosArchiveProblems(entries) {
+  const has = (path) => entries.some((name) => name.replace(/^\.\//, "") === path);
+  const problems = [];
+  if (!has("Tawny.app/Contents/MacOS/tawny")) {
+    problems.push("it has no Tawny.app/Contents/MacOS/tawny: not the Tawny app");
+  }
+  if (!has("Tawny.app/Contents/Resources/assets/www/index.html")) {
+    problems.push("it has no page in Tawny.app: not a hosted build (`dx bundle --hosted`)");
+  }
+  if (!has("Tawny.app/Contents/Frameworks/libtawny_backend.dylib")) {
+    problems.push(
+      'it has no Tawny.app/Contents/Frameworks/libtawny_backend.dylib: "On this device" ' +
+        "would not work. Build it with `just backend-desktop --release` before `dx bundle`.",
+    );
+  }
+  if (!entries.some((name) => /^(\.\/)?Tawny\.app\/Contents\/Resources\/[^/]+\.icns$/.test(name))) {
+    problems.push("Tawny.app has no icon: a dx from before the fork drew it from the SVG");
+  }
+  if (!has("Tawny.app/Contents/_CodeSignature/CodeResources")) {
+    problems.push("Tawny.app is not sealed: sign it (`codesign --force --deep --sign -`)");
+  }
+  const stray = entries.filter((name) => /(^|\/)\._/.test(name));
+  if (stray.length > 0) {
+    problems.push(`it carries AppleDouble files (${stray[0]}): tar it with COPYFILE_DISABLE=1`);
+  }
+  return problems;
+}
+
+/** The macOS files of a release, built on a Mac. */
+export function macosFiles(version, folder) {
+  return {
+    archive: join(folder, `Tawny_${version}_aarch64.app.tar.gz`),
+    dmg: join(folder, `Tawny_${version}_aarch64.dmg`),
+    page: join(folder, `Tawny_${version}_page-darwin.zip`),
+  };
+}
+
+/** Whether the folder has any of the macOS files. */
+export function hasMacos(version, folder) {
+  return Object.values(macosFiles(version, folder)).some((path) => existsSync(path));
+}
+
+/** Every problem with the macOS files; empty when they are all there and sound. */
+export function macosProblems(version, folder) {
+  const files = macosFiles(version, folder);
+  const problems = Object.values(files)
+    .filter((path) => !existsSync(path))
+    .map((path) => `${path} is missing`);
+  if (existsSync(files.archive)) {
+    let entries;
+    try {
+      entries = tarGzEntries(readFileSync(files.archive));
+    } catch (error) {
+      problems.push(`${files.archive}: ${error.message}`);
+    }
+    for (const problem of entries ? macosArchiveProblems(entries) : []) {
+      problems.push(`${files.archive}: ${problem}`);
+    }
+  }
+  return problems;
 }
 
 /** What is wrong with an APK's native libraries, if anything. */
@@ -89,6 +189,9 @@ export function releaseProblems(version, folder) {
     for (const problem of entries ? apkProblems(entries) : []) {
       problems.push(`${files.apk}: ${problem}`);
     }
+  }
+  if (hasMacos(version, folder)) {
+    problems.push(...macosProblems(version, folder));
   }
   return problems;
 }

@@ -96,8 +96,11 @@ rquickjs-sys = { version = "0.9", features = ["bindgen"], optional = true }
 default = ["web"]
 web = ["dioxus/web", "dep:web-sys", "g3-cache/web"]
 # The app updater only in the native builds: the web is updated by deploying,
-# and the server has nothing to install.
-desktop = ["dioxus/desktop", "dep:dirs", "dep:libloading", "g3-auth/desktop", "g3-cache/desktop", "g3-native-plugins/updater"]
+# and the server has nothing to install. `g3-auth/session-file`: the macOS
+# app has no Apple Team ID, so the Keychain would ask for the user's password
+# after every update before Tawny could read its session; it keeps the session
+# in a file instead (Windows keeps the keyring). See docs/releases.md.
+desktop = ["dioxus/desktop", "dep:dirs", "dep:libloading", "g3-auth/desktop", "g3-auth/session-file", "g3-cache/desktop", "g3-native-plugins/updater"]
 mobile = [
     "dioxus/mobile",
     "tokio",
@@ -235,6 +238,10 @@ dioxus-core = { git = "https://github.com/Gateway3B/dioxus", branch = "main" }
 dioxus-vdom = { git = "https://github.com/Gateway3B/dioxus", branch = "main" }
 # Replaces dioxus-sdk-time; part of the Dioxus repo since 0.8.0-alpha.4.
 dioxus-timers = { git = "https://github.com/Gateway3B/dioxus", branch = "main" }
+# TEMPORARY: g3-auth's `session-file` (the macOS session outside the Keychain)
+# is not on crates.io yet. Drop this line and relock once g3-auth 0.3.1 is
+# published with it; the desktop feature fails to resolve against 0.3.0.
+g3-auth = { git = "https://github.com/g3techhq/g3-auth", branch = "feat/desktop-session-file" }
 
 [dev-dependencies]
 dioxus-ssr = "=0.8.0-alpha.4"

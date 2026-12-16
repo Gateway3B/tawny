@@ -20,11 +20,17 @@ RWRzkViF1kIZmg3FaW1x7GImyBZtm0cHfRHx6ZpZEUAGc03N+WZdZya8
 pub const RELEASES: &str =
     "https://github.com/Gateway3B/tawny/releases/latest/download/latest.json";
 
-/// The builds a release carries: the Android APK and the Windows installer.
-/// Elsewhere there is nothing to update to, so Settings shows no updates.
+/// The builds a release carries: the Android APK, the Windows installer and
+/// the macOS app (Apple silicon). Elsewhere there is nothing to update to, so
+/// Settings shows no updates.
 pub const SUPPORTED: bool = cfg!(any(
     all(feature = "mobile", target_os = "android"),
     all(feature = "desktop", target_os = "windows"),
+    all(
+        feature = "desktop",
+        target_os = "macos",
+        target_arch = "aarch64"
+    ),
 ));
 
 /// Before launch, so Settings finds the updater ready.
