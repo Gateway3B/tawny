@@ -136,9 +136,8 @@ pub fn YoutubeLinkReceiver() -> Element {
     #[cfg(any(target_os = "android", feature = "hosted-page"))]
     {
         let app_state = use_context::<AppState>();
-        let plugins = use_context::<g3_native_plugins::NativePlugins>();
         use_future(move || async move {
-            let deep_links = plugins.deep_links;
+            let deep_links = g3_native_plugins::DeepLinks::new();
             let _ = deep_links.prepare();
             // Each link as it arrives: the plugin queues one that came before
             // anything here could receive it, and hands it over first.

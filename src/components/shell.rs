@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use dioxus_icons::lucide::{History, House, List as ListIcon, ListVideo, Search, Settings, Users};
 
 #[cfg(any(target_os = "android", target_os = "ios", feature = "hosted-page"))]
-use g3_native_plugins::NativePlugins;
+use g3_native_plugins::Media;
 use g3_route_transitions::{
     NavigationTransition, ROUTE_TRANSITION_PERSISTENT_REGION_CLASS, RouteTransitionPageRegion,
     animated_back_or_navigate, animated_navigate, animated_navigate_with,
@@ -114,10 +114,10 @@ fn NativeBackCoordinator() -> Element {
 #[cfg(any(target_os = "android", target_os = "ios", feature = "hosted-page"))]
 #[component]
 fn NativeMediaCoordinator() -> Element {
-    let plugins = use_context::<NativePlugins>();
+    let media = Media::new();
     let app_state = use_context::<AppState>();
     use_hook(move || {
-        let _ = plugins.media.prepare();
+        let _ = media.prepare();
     });
     // Pausing keeps the system media controls so they can resume playback;
     // closing the player is what takes them away.
@@ -131,7 +131,7 @@ fn NativeMediaCoordinator() -> Element {
     let active_id = use_memo(move || app_state.active_video().map(|video| video.id));
     use_effect(move || match active_id() {
         None => {
-            let _ = plugins.media.clear_playback();
+            let _ = media.clear_playback();
         }
         Some(_) => {
             let title = app_state
@@ -140,7 +140,7 @@ fn NativeMediaCoordinator() -> Element {
                 .as_ref()
                 .map(|video| video.title.clone())
                 .unwrap_or_default();
-            let _ = plugins.media.set_playback_active(true, title);
+            let _ = media.set_playback_active(true, title);
         }
     });
 

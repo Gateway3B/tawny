@@ -14,7 +14,6 @@ use crate::{
     state::{AppState, AppStateProvider},
 };
 use dioxus::prelude::*;
-use g3_native_plugins::NativePluginsProvider;
 use g3_route_transitions::{
     Platform as TransitionPlatform, RouteTransitions, detect_platform, set_platform,
     use_browser_history_transitions,
@@ -183,6 +182,13 @@ pub(crate) fn tawny_theme(appearance: Appearance) -> Theme {
 
 #[component]
 pub fn App() -> Element {
+    // After the first render, so the page is there to receive the insets.
+    // Android needs it (its WebView reports `env(safe-area-inset-*)` as 0);
+    // elsewhere it does nothing.
+    use_effect(|| {
+        let _ = g3_native_plugins::SafeArea::new().start();
+    });
+
     rsx! {
         // Declared rather than left to the browser, which otherwise probes
         // /favicon.ico on every load and takes a 404 for it.
@@ -198,10 +204,8 @@ pub fn App() -> Element {
         document::Script { src: TAWNY_PLAYER_CONTROLS_JS }
         document::Script { src: TAWNY_DOWNLOADS_JS }
         document::Script { src: TAWNY_EXPORT_JS }
-        NativePluginsProvider {
-            AppStateProvider {
-                ThemedApp {}
-            }
+        AppStateProvider {
+            ThemedApp {}
         }
     }
 }
@@ -215,8 +219,7 @@ pub fn App() -> Element {
 fn system_dark() -> Option<bool> {
     #[cfg(any(target_os = "android", feature = "hosted-page"))]
     {
-        let plugins = try_consume_context::<g3_native_plugins::NativePlugins>()?;
-        plugins.appearance.dark()
+        g3_native_plugins::SystemAppearance::new().dark()
     }
 
     #[cfg(not(any(target_os = "android", feature = "hosted-page")))]
