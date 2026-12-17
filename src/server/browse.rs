@@ -202,38 +202,124 @@ impl AppServerState {
     }
 
     pub(crate) async fn search_direct(&self, query: &str, filter: &str) -> Result<SearchResults> {
+        if filter == "shorts" {
+            return self.search_shorts(query).await;
+        }
         let result = youtube_call(
             self.youtube.query().search::<YouTubeItem, _>(query),
             "search YouTube directly",
         )
         .await?;
-        let mut videos = Vec::new();
-        let mut channels = Vec::new();
-        for item in &result.items.items {
-            match item {
-                YouTubeItem::Video(item) if filter != "channels" => {
-                    let video = rusty_video_item_to_video(item, None, item.is_short);
-                    self.upsert_feed_video(&video, video_sort_key(&video))
-                        .await?;
-                    push_unique_video(&mut videos, video);
-                }
-                YouTubeItem::Channel(item) if filter != "videos" => {
-                    let mut channel = rusty_channel_item_to_channel(item);
-                    channel.subscribed = self.channel_is_subscribed(&channel.id).await?;
-                    self.upsert_discovered_channel(&channel).await?;
-                    push_unique_channel(&mut channels, channel);
-                }
-                _ => {}
-            }
-        }
+        let (videos, channels, next_page) = self
+            .read_search_pages(result.items, filter, Vec::new())
+            .await?;
         Ok(SearchResults {
             query: query.to_string(),
             videos,
             channels,
             suggestion: result.corrected_query,
             remote_available: true,
-            next_page: encode_page("local-search", &result.items),
+            next_page,
         })
+    }
+
+    /// A search for Shorts, with YouTube's own Shorts type.
+    ///
+    /// rustypipe's `SearchFilter` has no way to ask for that type, and the
+    /// videos a plain or a short-length search lists are not marked as
+    /// Shorts, so the first page is asked for directly and read here. Its
+    /// continuation goes into a rustypipe paginator, which reads every later
+    /// page as it reads any search.
+    async fn search_shorts(&self, query: &str) -> Result<SearchResults> {
+        let body = serde_json::json!({ "query": query, "params": SHORTS_SEARCH_PARAMS });
+        let response = youtube_call(
+            self.youtube
+                .query()
+                .raw(ClientType::Desktop, "search", &body),
+            "search YouTube directly for Shorts",
+        )
+        .await?;
+        let response: serde_json::Value =
+            serde_json::from_str(&response).context("read the Shorts search")?;
+        let first = shorts_search_page(&response);
+        for video in &first.videos {
+            self.upsert_feed_video(video, video_sort_key(video)).await?;
+        }
+        let paginator: Paginator<YouTubeItem> = serde_json::from_value(serde_json::json!({
+            "count": null,
+            "items": [],
+            "ctoken": first.continuation,
+            "visitor_data": first.visitor_data,
+            "endpoint": "search",
+        }))
+        .context("continue the Shorts search")?;
+        let (videos, channels, next_page) = self
+            .read_search_pages(paginator, "shorts", first.videos)
+            .await?;
+        Ok(SearchResults {
+            query: query.to_string(),
+            videos,
+            channels,
+            suggestion: None,
+            remote_available: true,
+            next_page,
+        })
+    }
+
+    /// The videos and channels pages of search results hold for `filter`,
+    /// stored in the catalog, and the token for the page after them.
+    ///
+    /// A Shorts search reads on while a page kept too few, so that a page
+    /// adding nothing never leaves the list's end in view with no more to
+    /// load. `videos` are those already read: the first page of a Shorts
+    /// search.
+    async fn read_search_pages(
+        &self,
+        mut page: Paginator<YouTubeItem>,
+        filter: &str,
+        mut videos: Vec<Video>,
+    ) -> Result<(Vec<Video>, Vec<Channel>, Option<String>)> {
+        const SHORTS_WANTED: usize = 12;
+        const SHORTS_PAGES: usize = 3;
+        let mut channels = Vec::new();
+        let mut read = 0;
+        loop {
+            read += 1;
+            for item in &page.items {
+                match item {
+                    YouTubeItem::Video(item) if search_wants_video(filter, item.is_short) => {
+                        let video = rusty_video_item_to_video(item, None, item.is_short);
+                        self.upsert_feed_video(&video, video_sort_key(&video))
+                            .await?;
+                        push_unique_video(&mut videos, video);
+                    }
+                    YouTubeItem::Channel(item) if search_wants_channels(filter) => {
+                        let mut channel = rusty_channel_item_to_channel(item);
+                        channel.subscribed = self.channel_is_subscribed(&channel.id).await?;
+                        self.upsert_discovered_channel(&channel).await?;
+                        push_unique_channel(&mut channels, channel);
+                    }
+                    _ => {}
+                }
+            }
+            if filter != "shorts"
+                || videos.len() >= SHORTS_WANTED
+                || read >= SHORTS_PAGES
+                || page.is_exhausted()
+            {
+                break;
+            }
+            match youtube_call(
+                page.next(self.youtube.query()),
+                "fetch next direct YouTube search page",
+            )
+            .await?
+            {
+                Some(next) => page = next,
+                None => break,
+            }
+        }
+        Ok((videos, channels, encode_page("local-search", &page)))
     }
 
     pub(crate) async fn classify_rss_videos(
@@ -634,7 +720,7 @@ impl AppServerState {
             });
         }
         let filter = match filter {
-            "videos" | "channels" | "playlists" => filter,
+            "videos" | "shorts" | "channels" | "playlists" => filter,
             _ => "all",
         };
         let cache_key = (query.to_lowercase(), filter.to_string());
@@ -681,32 +767,15 @@ impl AppServerState {
         )
         .await?
         .ok_or_else(|| anyhow!("search results are exhausted"))?;
-        let mut videos = Vec::new();
-        let mut channels = Vec::new();
-        for item in &page.items {
-            match item {
-                YouTubeItem::Video(item) if filter != "channels" => {
-                    let video = rusty_video_item_to_video(item, None, item.is_short);
-                    self.upsert_feed_video(&video, video_sort_key(&video))
-                        .await?;
-                    push_unique_video(&mut videos, video);
-                }
-                YouTubeItem::Channel(item) if filter != "videos" => {
-                    let mut channel = rusty_channel_item_to_channel(item);
-                    channel.subscribed = self.channel_is_subscribed(&channel.id).await?;
-                    self.upsert_discovered_channel(&channel).await?;
-                    push_unique_channel(&mut channels, channel);
-                }
-                _ => {}
-            }
-        }
+        let (videos, channels, next_page) =
+            self.read_search_pages(page, filter, Vec::new()).await?;
         Ok(SearchResults {
             query: query_text.to_string(),
             videos,
             channels,
             suggestion: None,
             remote_available: true,
-            next_page: encode_page("local-search", &page),
+            next_page,
         })
     }
 
@@ -720,13 +789,19 @@ impl AppServerState {
     ) -> Result<SearchResults> {
         const LIMIT: i64 = 60;
         let needle = query.to_lowercase();
-        let mut videos = if filter == "channels" {
+        let mut videos = if !search_wants_video(filter, true) && !search_wants_video(filter, false)
+        {
             Vec::new()
         } else {
+            let kind = match filter {
+                "videos" => " AND is_short = false",
+                "shorts" => " AND is_short = true",
+                _ => "",
+            };
             let rows: Vec<DbVideo> = self
                 .db
                 .query(format!(
-                    "SELECT {} FROM video WHERE string::contains(string::lowercase(title), $needle) OR string::contains(string::lowercase(channel_name), $needle) ORDER BY published_sort DESC LIMIT $limit",
+                    "SELECT {} FROM video WHERE (string::contains(string::lowercase(title), $needle) OR string::contains(string::lowercase(channel_name), $needle)){kind} ORDER BY published_sort DESC LIMIT $limit",
                     viewer::VIDEO_COLUMNS
                 ))
                 .bind(("needle", needle.clone()))
@@ -737,7 +812,7 @@ impl AppServerState {
             rows.into_iter().map(Video::from).collect::<Vec<_>>()
         };
         self.overlay_viewer(owner, &mut videos).await?;
-        let channels = if filter == "videos" {
+        let channels = if !search_wants_channels(filter) {
             Vec::new()
         } else {
             let rows: Vec<DbChannel> = self
@@ -762,6 +837,124 @@ impl AppServerState {
             next_page: None,
         })
     }
+}
+
+/// Whether a search with `filter` lists a video, a Short when `is_short`.
+fn search_wants_video(filter: &str, is_short: bool) -> bool {
+    match filter {
+        "channels" => false,
+        "videos" => !is_short,
+        "shorts" => is_short,
+        _ => true,
+    }
+}
+
+/// Whether a search with `filter` lists channels.
+fn search_wants_channels(filter: &str) -> bool {
+    !matches!(filter, "videos" | "shorts")
+}
+
+/// YouTube's "Type: Shorts" search filter, as its own search page sends it.
+const SHORTS_SEARCH_PARAMS: &str = "EgIQCQ%3D%3D";
+
+/// The first page of a Shorts search, as read from YouTube's answer.
+#[derive(Debug, Default)]
+struct ShortsSearchPage {
+    videos: Vec<Video>,
+    continuation: Option<String>,
+    visitor_data: Option<String>,
+}
+
+fn shorts_search_page(response: &serde_json::Value) -> ShortsSearchPage {
+    let text = |value: &serde_json::Value, path: &str| {
+        value
+            .pointer(&format!("{path}/simpleText"))
+            .or_else(|| value.pointer(&format!("{path}/runs/0/text")))
+            .and_then(|text| text.as_str())
+            .map(str::to_string)
+    };
+    let mut page = ShortsSearchPage {
+        visitor_data: response
+            .pointer("/responseContext/visitorData")
+            .and_then(|value| value.as_str())
+            .map(str::to_string),
+        ..ShortsSearchPage::default()
+    };
+    let sections = response
+        .pointer(
+            "/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents",
+        )
+        .and_then(|value| value.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for section in sections {
+        if let Some(token) = section
+            .pointer("/continuationItemRenderer/continuationEndpoint/continuationCommand/token")
+            .and_then(|value| value.as_str())
+        {
+            page.continuation = Some(token.to_string());
+        }
+        let items = section
+            .pointer("/itemSectionRenderer/contents")
+            .and_then(|value| value.as_array())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        for renderer in items.iter().filter_map(|item| item.get("videoRenderer")) {
+            let Some(id) = renderer.get("videoId").and_then(|value| value.as_str()) else {
+                continue;
+            };
+            let channel_id = renderer
+                .pointer("/ownerText/runs/0/navigationEndpoint/browseEndpoint/browseId")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| fallback_channel_id("Unknown channel"));
+            let views = text(renderer, "/viewCountText")
+                .map(|label| {
+                    label
+                        .chars()
+                        .filter(char::is_ascii_digit)
+                        .collect::<String>()
+                })
+                .and_then(|digits| digits.parse::<i64>().ok());
+            let duration_seconds = text(renderer, "/lengthText")
+                .map(|label| {
+                    label
+                        .split(':')
+                        .filter_map(|part| part.trim().parse::<u64>().ok())
+                        .fold(0, |total, part| total * 60 + part)
+                })
+                .unwrap_or_default();
+            let thumbnail_url = renderer
+                .pointer("/thumbnail/thumbnails")
+                .and_then(|value| value.as_array())
+                .and_then(|thumbnails| thumbnails.last())
+                .and_then(|thumbnail| thumbnail.get("url"))
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
+            let video = Video {
+                id: id.to_string(),
+                title: text(renderer, "/title").unwrap_or_default(),
+                channel_id,
+                channel_name: text(renderer, "/ownerText").unwrap_or_default(),
+                thumbnail_url,
+                published_at: text(renderer, "/publishedTimeText")
+                    .unwrap_or_else(|| "From YouTube".into()),
+                duration_seconds,
+                view_count: views
+                    .map(|count| compact_count(count, " views"))
+                    .unwrap_or_default(),
+                progress_seconds: 0,
+                watched: false,
+                is_live: false,
+                is_short: true,
+                audio_only: false,
+                channel_avatar_url: None,
+            };
+            push_unique_video(&mut page.videos, video);
+        }
+    }
+    page
 }
 
 /// Uploads on a page of a channel tab.
@@ -874,5 +1067,69 @@ mod tests {
                 .unwrap(),
             Some(details)
         );
+    }
+}
+
+#[cfg(test)]
+mod shorts_search_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_shorts_and_continuation_of_a_shorts_search() {
+        let response = serde_json::json!({
+            "responseContext": { "visitorData": "visitor" },
+            "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": {
+                "sectionListRenderer": { "contents": [
+                    { "itemSectionRenderer": { "contents": [
+                        { "videoRenderer": {
+                            "videoId": "K1hX54cdhA8",
+                            "title": { "runs": [{ "text": "Guess the Weight?" }] },
+                            "ownerText": { "runs": [{
+                                "text": "MrBeast",
+                                "navigationEndpoint": { "browseEndpoint": {
+                                    "browseId": "UCX6OQ3DkcsbYNE6H8uQQuVA"
+                                } }
+                            }] },
+                            "lengthText": { "simpleText": "1:02" },
+                            "viewCountText": { "simpleText": "87,654,321 views" },
+                            "publishedTimeText": { "simpleText": "2 weeks ago" },
+                            "thumbnail": { "thumbnails": [
+                                { "url": "https://i.ytimg.com/small.jpg" },
+                                { "url": "https://i.ytimg.com/large.jpg" }
+                            ] }
+                        } },
+                        { "shelfRenderer": {} }
+                    ] } },
+                    { "continuationItemRenderer": { "continuationEndpoint": {
+                        "continuationCommand": { "token": "next" }
+                    } } }
+                ] }
+            } } }
+        });
+        let page = shorts_search_page(&response);
+        assert_eq!(page.continuation.as_deref(), Some("next"));
+        assert_eq!(page.visitor_data.as_deref(), Some("visitor"));
+        assert_eq!(page.videos.len(), 1);
+        let short = &page.videos[0];
+        assert_eq!(short.id, "K1hX54cdhA8");
+        assert_eq!(short.title, "Guess the Weight?");
+        assert_eq!(short.channel_id, "UCX6OQ3DkcsbYNE6H8uQQuVA");
+        assert_eq!(short.channel_name, "MrBeast");
+        assert_eq!(short.duration_seconds, 62);
+        assert_eq!(short.thumbnail_url, "https://i.ytimg.com/large.jpg");
+        assert!(short.is_short);
+        assert!(!short.view_count.is_empty());
+    }
+
+    #[test]
+    fn a_search_lists_by_its_filter() {
+        assert!(search_wants_video("shorts", true));
+        assert!(!search_wants_video("shorts", false));
+        assert!(search_wants_video("videos", false));
+        assert!(!search_wants_video("videos", true));
+        assert!(search_wants_video("all", true));
+        assert!(!search_wants_video("channels", false));
+        assert!(search_wants_channels("all"));
+        assert!(!search_wants_channels("shorts"));
     }
 }

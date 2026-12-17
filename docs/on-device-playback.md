@@ -26,8 +26,9 @@ player.rs ─ resolve_session (playback_resolver.rs)
 - **yt-dlp in the app.** `android/localstreams` is a Gradle module that
   Chaquopy builds with an embedded CPython 3.13, plus yt-dlp and yt-dlp-ejs
   pinned to the versions the server's sidecar runs. `tawny_local.py` asks one
-  YouTube client at a time (`android_sdkless`, then `web_embedded`). Those are
-  the clients that give working DASH URLs without a PO token. It tries one byte
+  YouTube client at a time (`visionos`, then `tv_samsung`). Those are the
+  clients that give working DASH URLs without a PO token in yt-dlp 2026.12.12;
+  each meets the bot check on about half of all videos, rarely the same ones. It tries one byte
   of a client's URLs before handing them out, and answers a `PlaybackSource` in
   the same shape the server's would be.
 - **Byte ranges.** yt-dlp drops the init and index ranges a DASH manifest

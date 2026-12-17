@@ -51,12 +51,17 @@ if tawny_jsc.evaluate is None:
         subprocess.Popen._execute_child = _no_processes
 
 # Clients that give working DASH URLs without a PO token, as of yt-dlp
-# 2026.08.19, in order of preference. `web_embedded` covers some of what
-# `android_sdkless` refuses, but its URLs are refused for other videos that
-# `android_sdkless` plays. So each is asked on its own (asked together, yt-dlp
-# keeps one copy of a shared format, not always the working one), and its
-# URLs are tried before they are handed out.
-CLIENTS = ["android_sdkless", "web_embedded"]
+# 2026.12.12, in order of preference. That yt-dlp dropped `android_sdkless`,
+# asked first here before: it was skipped, yt-dlp's defaults ran in its place,
+# and they met the bot check on most Shorts, so the player fell back to the
+# server and its video went through the home server instead of straight to the
+# phone. `visionos` and `tv_samsung` each meet that check about half the time,
+# but rarely on the same video, and the URLs of both served whole 4K files.
+# Each is asked on its own (asked together, yt-dlp keeps one copy of a shared
+# format and gives up when the first client is refused), and its URLs are
+# tried before they are handed out. `web_embedded` is not asked: it now
+# answers with HLS only, which this module cannot hand out.
+CLIENTS = ["visionos", "tv_samsung"]
 
 # One resolve at a time: the wrapper below is installed on the class, and the
 # player's ahead-of-time warm-up would otherwise race the video being opened.

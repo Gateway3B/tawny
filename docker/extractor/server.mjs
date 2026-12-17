@@ -79,13 +79,14 @@ export class Slots {
 
 /// Clients asked in turn when YouTube answers a run with its bot check, the
 /// same ones the app asks on its own (`TOKENLESS_PLAYER_CLIENTS` in
-/// `src/server/ytdlp.rs`). Measured 2026-12-15 with yt-dlp 2026.12.12 and the
-/// 2.0.2 provider: yt-dlp's own choice (`tv_samsung`, `visionos`, which take
-/// no PO token) met the bot check on half of a server's requests and
-/// `android_sdkless` on one in eight, the next try usually playing. One run
-/// each: asked together, yt-dlp keeps one copy of an itag the two share, and
-/// `web_embedded`'s copy 403'd.
-export const BOT_CHECK_FALLBACK_CLIENTS = ["android_sdkless", "web_embedded"];
+/// `src/server/ytdlp.rs`). yt-dlp 2026.12.12 picks `tv_samsung` and
+/// `visionos` together, and gives up on the whole run when the first meets the
+/// bot check; asked one at a time (measured 2026-12-17), each still met it on
+/// about half of a run of Shorts, but rarely on the same video. `web_embedded`
+/// is last: it now answers with HLS only. (`android_sdkless`, asked here
+/// before, is gone from that yt-dlp, which skipped it and ran its defaults
+/// again.)
+export const BOT_CHECK_FALLBACK_CLIENTS = ["visionos", "tv_samsung", "web_embedded"];
 
 /// Whether yt-dlp's error is YouTube's "confirm you're not a bot".
 export function isBotCheck(stderr) {

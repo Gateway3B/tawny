@@ -214,8 +214,8 @@ describe("bot checks", () => {
   });
 
   test("a fallback names its client; the first try leaves it to yt-dlp", () => {
-    const fallback = buildVideoCommand("aNXB-8Aqt88", "android_sdkless");
-    assert.ok(fallback.includes("youtube:player_client=android_sdkless"));
+    const fallback = buildVideoCommand("aNXB-8Aqt88", "visionos");
+    assert.ok(fallback.includes("youtube:player_client=visionos"));
     assert.ok(fallback.some((value) => value.startsWith("youtubepot-bgutilhttp:base_url=")));
   });
 });

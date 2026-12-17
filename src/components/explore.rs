@@ -31,6 +31,7 @@ pub fn Explore() -> Element {
     let mut search = app_state.explore_search;
     let explore_filter = app_state.explore_filter;
     let mut results = app_state.explore_results;
+    let mut results_filter = app_state.explore_results_filter;
     let mut searching = use_signal(|| false);
     let mut visible_count = use_signal(|| RESULT_PAGE_SIZE);
     let needle = use_memo(move || search().trim().to_lowercase());
@@ -65,10 +66,10 @@ pub fn Explore() -> Element {
         let filter = explore_filter();
         let page = visible_count();
         let results = results.read();
-        if let Some(remote) = results
-            .as_ref()
-            .filter(|remote| remote.query.trim().eq_ignore_ascii_case(search().trim()))
-        {
+        if let Some(remote) = results.as_ref().filter(|remote| {
+            remote.query.trim().eq_ignore_ascii_case(search().trim())
+                && filter.narrows(results_filter())
+        }) {
             return paged(
                 remote.videos.iter().collect(),
                 remote.channels.iter().collect(),
@@ -115,7 +116,9 @@ pub fn Explore() -> Element {
             .and_then(|remote| remote.next_page.clone())
     };
     let has_next_page = results.read().as_ref().is_some_and(|remote| {
-        remote.next_page.is_some() && remote.query.trim().eq_ignore_ascii_case(search().trim())
+        remote.next_page.is_some()
+            && remote.query.trim().eq_ignore_ascii_case(search().trim())
+            && filter.narrows(results_filter())
     });
 
     let (loading, result_count, remaining) = {
@@ -124,9 +127,9 @@ pub fn Explore() -> Element {
     };
     let discovering = needle.read().is_empty() && filter != ExploreFilter::Channels;
     // Enter runs the remote search; typing filters the cache as it goes.
-    let run_search = move |query: String| {
+    let search_online = use_callback(move |(query, filter): (String, ExploreFilter)| {
         let query = query.trim().to_string();
-        if query.chars().count() < 2 || searching() {
+        if query.chars().count() < 2 || *searching.peek() {
             return;
         }
         searching.set(true);
@@ -140,6 +143,7 @@ pub fn Explore() -> Element {
                         );
                     }
                     results.set(Some(found));
+                    results_filter.set(filter);
                 }
                 Err(_) => {
                     app_state.show_toast("You're offline. Showing saved results.", Color::Warning)
@@ -147,7 +151,29 @@ pub fn Explore() -> Element {
             }
             searching.set(false);
         });
-    };
+    });
+    let run_search = move |query: String| search_online((query, *explore_filter.peek()));
+    // A switch into or out of Shorts after an online search runs that search
+    // again for the new filter; the others narrow what is already here.
+    // Read as well so that a switch made while a search was still running is
+    // caught up when it lands.
+    use_effect(move || {
+        let filter = explore_filter();
+        if searching() {
+            return;
+        }
+        let searched = *results_filter.peek();
+        let query = results
+            .peek()
+            .as_ref()
+            .map(|remote| remote.query.clone())
+            .filter(|query| query.trim().eq_ignore_ascii_case(search.peek().trim()));
+        if let Some(query) = query
+            && !filter.narrows(searched)
+        {
+            search_online((query, filter));
+        }
+    });
     // Made once and reading state when it runs, like the channel page's: the
     // infinite scroll calls it as the sentinel comes into view. It first grows
     // the laid-out page, and only asks the server when everything it has is
@@ -163,7 +189,8 @@ pub fn Explore() -> Element {
         let Some(token) = next_page() else {
             return;
         };
-        let filter = *explore_filter.peek();
+        // The next page continues the search that was run, with its filter.
+        let filter = *results_filter.peek();
         let query = search.peek().trim().to_string();
         searching.set(true);
         spawn(async move {
@@ -462,10 +489,9 @@ fn paged(
     filter: ExploreFilter,
     page: usize,
 ) -> Shown {
-    match filter {
-        ExploreFilter::Videos => channels.clear(),
-        ExploreFilter::Channels => videos.clear(),
-        ExploreFilter::All => {}
+    videos.retain(|video| filter.wants_video(video));
+    if !filter.wants_channels() {
+        channels.clear();
     }
     // Counted before paging, so the line above the results reports what the
     // query found rather than how much of it is on screen.

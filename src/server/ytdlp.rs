@@ -81,16 +81,22 @@ pub(crate) fn ytdlp_service_channel_shorts_url(
     Some(url)
 }
 
-/// Clients that hand out stream URLs without a PO token, in the order the
-/// phone asks them (`android/localstreams`). yt-dlp's default clients answer
-/// too, but their URLs are gated: the first part of the file plays, then
-/// YouTube refuses the rest with a 403.
+/// Clients that hand out stream URLs without a PO token, in the order they
+/// are asked. The phone asks the first two the same way
+/// (`android/localstreams`).
 ///
-/// One run each, not one run for both: asked together, yt-dlp keeps one copy
-/// of an itag the two share, and `web_embedded`'s copy 403'd. An older yt-dlp
-/// that does not know `android_sdkless` fails that run, and the next asks
-/// `web_embedded`.
-const TOKENLESS_PLAYER_CLIENTS: [&str; 2] = ["android_sdkless", "web_embedded"];
+/// yt-dlp 2026.12.12 dropped `android_sdkless`; naming it now only gets
+/// "Skipping unsupported client" and a run of yt-dlp's defaults, which this
+/// list then repeated. Measured 2026-12-17 from a home address with that
+/// yt-dlp: `visionos` and `tv_samsung` each met the bot check on about half of
+/// a run of Shorts, but rarely on the same video, and the URLs of both served
+/// whole 4K files (62 and 69 MB) with no 403. `web_embedded` now answers with
+/// HLS only, so it is last, for the HLS fallback.
+///
+/// One run each, not one run for all: asked together, yt-dlp keeps one copy
+/// of an itag the clients share, and gives up on the whole run when the first
+/// client meets the bot check.
+const TOKENLESS_PLAYER_CLIENTS: [&str; 3] = ["visionos", "tv_samsung", "web_embedded"];
 
 /// The yt-dlp runs to try for one video, each a set of extra arguments, until
 /// one answers.

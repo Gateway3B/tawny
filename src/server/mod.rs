@@ -1398,7 +1398,8 @@ mod tests {
                 .map(|attempt| attempt[1].as_str())
                 .collect::<Vec<_>>(),
             vec![
-                "youtube:player_client=android_sdkless",
+                "youtube:player_client=visionos",
+                "youtube:player_client=tv_samsung",
                 "youtube:player_client=web_embedded",
             ]
         );

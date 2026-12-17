@@ -170,6 +170,82 @@ pub(crate) async fn proxy_manifest_url(
     )
 }
 
+/// An HLS master playlist with only its original-audio variants, when it
+/// marks them.
+///
+/// YouTube's HLS ladder (the only one `web_embedded` hands out) muxes the
+/// audio into every variant, so a dubbed upload repeats the whole ladder once
+/// per language: 138 variants for a Short with 22 dubs. The language is only
+/// in YouTube's own `YT-EXT-XTAGS` attribute, which Shaka does not read, so it
+/// saw every variant as the same undetermined language, played whichever
+/// dub it met first, and switched between near-identical copies. The tag is a
+/// small protobuf naming `acont` (`original`, `dubbed`, ...) and `lang`; the
+/// variants tagged `original` are kept, or failing those the untagged ones,
+/// and a playlist that marks neither is left alone.
+pub(crate) fn original_audio_variants(manifest: &str) -> std::borrow::Cow<'_, str> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Audio {
+        Original,
+        Untagged,
+        Other,
+    }
+    fn audio_of(stream_inf: &str) -> Audio {
+        const ATTRIBUTE: &str = "YT-EXT-XTAGS=\"";
+        let Some(start) = stream_inf.find(ATTRIBUTE).map(|at| at + ATTRIBUTE.len()) else {
+            return Audio::Untagged;
+        };
+        let value = stream_inf[start..]
+            .split('"')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('=');
+        let decoded = URL_SAFE_NO_PAD
+            .decode(value)
+            .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(value))
+            .unwrap_or_default();
+        if decoded.windows(8).any(|window| window == b"original") {
+            Audio::Original
+        } else {
+            Audio::Other
+        }
+    }
+
+    let lines: Vec<&str> = manifest.lines().collect();
+    // Each variant: its tag line, the line of its URI, and its audio.
+    let mut variants = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !line.starts_with("#EXT-X-STREAM-INF") {
+            continue;
+        }
+        let uri = lines[index + 1..]
+            .iter()
+            .position(|next| !next.trim().is_empty() && !next.starts_with('#'))
+            .map(|offset| index + 1 + offset);
+        variants.push((index, uri, audio_of(line)));
+    }
+    let has = |audio| variants.iter().any(|variant| variant.2 == audio);
+    let keep = if has(Audio::Original) {
+        Audio::Original
+    } else if has(Audio::Untagged) && has(Audio::Other) {
+        Audio::Untagged
+    } else {
+        return std::borrow::Cow::Borrowed(manifest);
+    };
+    let dropped: std::collections::HashSet<usize> = variants
+        .iter()
+        .filter(|variant| variant.2 != keep)
+        .flat_map(|(tag, uri, _)| std::iter::once(*tag).chain(*uri))
+        .collect();
+    let mut output = String::with_capacity(manifest.len());
+    for (index, line) in lines.iter().enumerate() {
+        if !dropped.contains(&index) {
+            output.push_str(line);
+            output.push('\n');
+        }
+    }
+    std::borrow::Cow::Owned(output)
+}
+
 pub(crate) async fn rewrite_hls_manifest(
     state: &AppServerState,
     base: &str,
@@ -443,6 +519,7 @@ pub async fn playback_proxy(
         };
         let text = String::from_utf8_lossy(&bytes);
         let rewritten = if is_hls {
+            let text = original_audio_variants(&text);
             rewrite_hls_manifest(&state, &target.url, &text, &target.request_headers).await
         } else {
             rewrite_dash_manifest(&state, &target.url, &text, &target.request_headers).await
@@ -581,4 +658,65 @@ pub async fn playback_proxy_options() -> Response {
         HeaderValue::from_static("Range, Content-Type"),
     );
     response
+}
+
+#[cfg(test)]
+mod original_audio_tests {
+    use super::original_audio_variants;
+
+    // `acont=original, lang=en` and `acont=dubbed, lang=de`, as YouTube
+    // writes them.
+    const ORIGINAL: &str = "ChEKBWFjb250EghvcmlnaW5hbAoKCgRsYW5nEgJlbg";
+    const DUBBED: &str = "Cg8KBWFjb250EgZkdWJiZWQKCgoEbGFuZxICZGU";
+
+    fn variant(tags: Option<&str>, uri: &str) -> String {
+        let tags = tags
+            .map(|tags| format!(",YT-EXT-XTAGS=\"{tags}\""))
+            .unwrap_or_default();
+        format!("#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=720x1280{tags}\n{uri}\n")
+    }
+
+    #[test]
+    fn keeps_the_original_audio_of_a_dubbed_ladder() {
+        let manifest = format!(
+            "#EXTM3U\n#EXT-X-INDEPENDENT-SEGMENTS\n{}{}{}",
+            variant(None, "untagged.m3u8"),
+            variant(Some(DUBBED), "de.m3u8"),
+            variant(Some(ORIGINAL), "en.m3u8"),
+        );
+        let kept = original_audio_variants(&manifest);
+        assert!(kept.contains("en.m3u8"));
+        assert!(!kept.contains("de.m3u8"));
+        assert!(!kept.contains("untagged.m3u8"));
+        assert!(kept.starts_with("#EXTM3U\n#EXT-X-INDEPENDENT-SEGMENTS\n"));
+        assert_eq!(kept.matches("#EXT-X-STREAM-INF").count(), 1);
+    }
+
+    #[test]
+    fn keeps_the_untagged_variants_when_none_is_marked_original() {
+        let manifest = format!(
+            "#EXTM3U\n{}{}",
+            variant(None, "untagged.m3u8"),
+            variant(Some(DUBBED), "de.m3u8"),
+        );
+        let kept = original_audio_variants(&manifest);
+        assert!(kept.contains("untagged.m3u8"));
+        assert!(!kept.contains("de.m3u8"));
+    }
+
+    #[test]
+    fn leaves_a_ladder_without_dubs_alone() {
+        let manifest = format!(
+            "#EXTM3U\n{}{}",
+            variant(None, "a.m3u8"),
+            variant(None, "b.m3u8")
+        );
+        assert!(matches!(
+            original_audio_variants(&manifest),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        // A media playlist has no variants at all.
+        let media = "#EXTM3U\n#EXTINF:6.0,\nseg1.ts\n";
+        assert_eq!(original_audio_variants(media), media);
+    }
 }

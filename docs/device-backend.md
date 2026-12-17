@@ -91,10 +91,10 @@ the case beside an app. If the backend fails to start, every request answers
   (`local_streams`, see [on-device-playback.md](on-device-playback.md)), which
   is the first thing the player tries anyway. The desktop backend runs `yt-dlp`
   from `PATH`; without one, videos do not play. With no PO-token provider it
-  asks yt-dlp for the `android_sdkless` client, then `web_embedded`, one run
-  each as the phone does: yt-dlp's default clients answer without a token too, but
-  their URLs are gated, and a range 80% of the way into a file gets a 403. A
-  server whose provider container is down falls back to the same pair.
+  asks yt-dlp for the `visionos` client, then `tv_samsung`, then
+  `web_embedded` (HLS only), one run each: asked together, yt-dlp gives up on
+  the whole run when the first client meets YouTube's bot check. A server whose
+  provider container is down falls back to the same list.
 - **New uploads** arrive by the RSS poller while the app runs. A loopback
   address cannot receive WebSub, so there is no push.
 - **The web app** cannot keep a library on the device: a page cannot run a
