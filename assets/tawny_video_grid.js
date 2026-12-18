@@ -49,14 +49,30 @@
   // scroll memory holds the view still instead. Sliding all of them a column
   // across while the page underneath was corrected made the feed jump. New
   // cards after every known one (the next page) move nothing.
-  function newArrivals(grids) {
+  //
+  // A refetch is not a removal either. The feed's pages are separate reads
+  // that land one at a time, so a page that lands before the one below it has
+  // pushed its last cards nowhere for a moment, and pulls in cards the page
+  // above still shows. Read as removals, those slid every card after them, a
+  // whole screen at a time far down the feed, while scroll memory was holding
+  // the view still. A removal shrinks the list and an undo grows it back; a
+  // reshuffle moves as many cards out as in.
+  function holdStill(grids) {
     const now = Date.now();
     for (const [key, time] of removedAt) if (now - time > RESTORE_WINDOW) removedAt.delete(key);
     const known = new Set();
     for (const [, state] of grids) for (const node of state.cards.keys()) known.add(identity(node));
     const present = [...document.querySelectorAll(".video-grid > .video-card-frame")];
     const presentKeys = new Set(present.map(identity));
-    for (const key of known) if (!presentKeys.has(key)) removedAt.set(key, now);
+    let left = 0;
+    for (const key of known) {
+      if (presentKeys.has(key)) continue;
+      left += 1;
+      removedAt.set(key, now);
+    }
+    let came = 0;
+    for (const key of presentKeys) if (!known.has(key)) came += 1;
+    if (left === came) return true;
     let fresh = false;
     for (const node of present) {
       const key = identity(node);
@@ -68,7 +84,7 @@
 
   function measure(scrollBefore = new Map()) {
     // Before forgetting grids that left: a refetch can redraw a whole page.
-    const arrived = newArrivals(grids);
+    const still = holdStill(grids);
     for (const [grid] of grids) {
       if (!grid.isConnected) grids.delete(grid);
     }
@@ -92,7 +108,7 @@
       // A resize gets a fresh baseline.
       if (
         changed &&
-        !arrived &&
+        !still &&
         previous.width === grid.clientWidth &&
         !reducedMotion.matches &&
         !document.documentElement.dataset.routeTransition

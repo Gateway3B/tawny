@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use dioxus::prelude::*;
 
@@ -35,8 +35,38 @@ pub fn use_after_first_paint() -> ReadSignal<bool> {
 /// landing, a library write - runs on the main thread the animation needs, and
 /// shows as the slide stuttering. Work that can wait a moment waits on this.
 /// The library owns the wait, so every g3 app settles the same way.
+///
+/// Only a page arriving waits. A grid that mounts later with no slide running,
+/// such as the feed's next page or one of its pages drawn again by a refetch,
+/// is settled from its first frame. It used to start unsettled like any other,
+/// draw its first screenful, and the rest a few frames later: a page above
+/// the reader shrank by a dozen cards and grew back, and the feed jumped
+/// under them and back while they scrolled.
 pub fn use_after_route_transition() -> ReadSignal<bool> {
-    g3_route_transitions::use_route_transition_settled()
+    // Read once, at mount. Never during hydration: the server drew a first
+    // screenful, and the client's first frame has to match it.
+    let immediate = use_hook(|| HYDRATED.load(Ordering::Relaxed) && !route_transition_running());
+    let settled = g3_route_transitions::use_route_transition_settled();
+    use_memo(move || immediate || settled()).into()
+}
+
+/// Set once the shell has rendered on the client, which is after hydration.
+static HYDRATED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a route transition is sliding a page in right now. g3-route-
+/// transitions marks the document for exactly that long.
+fn route_transition_running() -> bool {
+    #[cfg(feature = "web")]
+    {
+        web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.document_element())
+            .is_some_and(|root| root.has_attribute("data-route-transition"))
+    }
+    #[cfg(not(feature = "web"))]
+    {
+        false
+    }
 }
 
 /// How many cards a grid draws before the slide that brought its page in has
@@ -69,6 +99,8 @@ pub fn first_screen_cards(shorts: bool) -> usize {
 /// meet an edge either.
 pub fn use_first_screen_measure() {
     use_effect(move || {
+        // The shell's first effect: hydration is over.
+        HYDRATED.store(true, Ordering::Relaxed);
         spawn(async move {
             let mut eval = document::eval(
                 "const measure = () => {

@@ -150,10 +150,61 @@ pub struct FeedQuery {
     pub thresholds: DurationThresholds,
 }
 
+/// How far up the subscription feed this device's reader has looked: what the
+/// feed's "caught up" marker is measured against. Per device, like the
+/// settings, and kept in local storage beside them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FeedSeen {
+    /// The newest feed key (`FeedPage::sort_keys`) the reader has had at the
+    /// top of the feed in view.
+    pub through: Option<String>,
+    /// Whether this is what storage held, rather than the empty value a
+    /// screen starts with before storage has been read. Never stored: it
+    /// reads back true.
+    #[serde(skip_serializing, default = "read_from_storage")]
+    pub known: bool,
+}
+
+fn read_from_storage() -> bool {
+    true
+}
+
+impl FeedSeen {
+    /// Whether a video at `key` had arrived when the reader last looked.
+    pub fn covers(&self, key: &str) -> bool {
+        self.through
+            .as_deref()
+            .is_some_and(|through| key <= through)
+    }
+}
+
+/// Where the "caught up" marker goes in one page of the feed, given its
+/// `sort_keys` and the newest key the reader had seen: the first video that
+/// was already there, provided the one before it was not. `above_newer` says
+/// whether the page above ended with a newer video, for a boundary that falls
+/// at this page's first. None when the boundary is not on this page, or when
+/// nothing is new.
+pub fn caught_up_index(sort_keys: &[String], through: &str, above_newer: bool) -> Option<usize> {
+    sort_keys.iter().enumerate().position(|(index, key)| {
+        let newer_before = match index.checked_sub(1) {
+            Some(previous) => sort_keys[previous].as_str() > through,
+            None => above_newer,
+        };
+        key.as_str() <= through && newer_before
+    })
+}
+
 /// One page of the subscription feed, newest first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FeedPage {
     pub videos: Vec<Video>,
+    /// Each video's place in the feed, in step with `videos`: the key the
+    /// feed is ordered by, newest first, as a zero-padded timestamp. Empty for
+    /// lists that are not the subscription feed. The screen compares these
+    /// with the newest one the reader has seen to mark where the new uploads
+    /// end.
+    #[serde(default)]
+    pub sort_keys: Vec<String>,
     pub has_more: bool,
     /// With a length filter on: how many videos on this page's stretch of the
     /// feed have no length yet, so the filter cannot speak for them.
@@ -348,5 +399,57 @@ mod library_changes_tests {
             ..LibraryChanges::default()
         };
         assert_eq!(after.changed_since(before), LibraryChange::ALL.to_vec());
+    }
+}
+
+#[cfg(test)]
+mod caught_up_tests {
+    use super::{FeedSeen, caught_up_index};
+
+    fn keys(values: &[u64]) -> Vec<String> {
+        values.iter().map(|value| format!("{value:020}")).collect()
+    }
+
+    fn through(value: u64) -> String {
+        format!("{value:020}")
+    }
+
+    #[test]
+    fn the_marker_goes_in_front_of_the_newest_video_already_seen() {
+        let page = keys(&[50, 40, 30, 20, 10]);
+        assert_eq!(caught_up_index(&page, &through(30), false), Some(2));
+        // Seen exactly up to a video that has since gone: the next older one.
+        assert_eq!(caught_up_index(&page, &through(35), false), Some(2));
+    }
+
+    #[test]
+    fn nothing_new_or_all_new_has_no_marker_here() {
+        let page = keys(&[50, 40, 30]);
+        assert_eq!(caught_up_index(&page, &through(60), false), None);
+        assert_eq!(caught_up_index(&page, &through(5), false), None);
+    }
+
+    #[test]
+    fn a_boundary_between_two_pages_goes_on_the_lower_one() {
+        let lower = keys(&[30, 20, 10]);
+        assert_eq!(caught_up_index(&lower, &through(30), true), Some(0));
+        // The page above ended with something already seen: the marker is
+        // above, not here.
+        assert_eq!(caught_up_index(&lower, &through(30), false), None);
+    }
+
+    #[test]
+    fn seen_reads_back_as_known_and_never_stores_the_flag() {
+        let seen = FeedSeen {
+            through: Some(through(30)),
+            known: true,
+        };
+        let stored = serde_json::to_string(&seen).expect("serializes");
+        assert!(!stored.contains("known"));
+        let read: FeedSeen = serde_json::from_str(&stored).expect("deserializes");
+        assert!(read.known);
+        assert!(read.covers(&through(30)));
+        assert!(!read.covers(&through(31)));
+        assert!(!FeedSeen::default().known);
     }
 }

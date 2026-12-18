@@ -432,6 +432,9 @@
   .px-2 {
     padding-inline: calc(var(--spacing) * 2);
   }
+  .text-center {
+    text-align: center;
+  }
   .font-mono {
     font-family: var(--font-mono);
   }

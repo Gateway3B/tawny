@@ -77,7 +77,7 @@ web-time = "1.1.0"
 # render already calls server functions. That rules out the localStorage helper
 # in `cache`, which needs a running app to eval, so each client platform reads
 # its own store directly instead.
-web-sys = { version = "0.3", features = ["Location", "Storage", "Window"], optional = true }
+web-sys = { version = "0.3", features = ["Document", "Element", "Location", "Storage", "Window"], optional = true }
 dirs = { version = "6", optional = true }
 
 # Resolving playback on an Android phone (`src/local_streams.rs`) calls its

@@ -20,7 +20,7 @@ use crate::{
     cache::{use_persistent_signal, use_synced_persistent_signal},
     data_change::{DataChange, invalidate},
     models::{
-        AppSettings, AudioTrackOption, CaptionTrack, Channel, FeedFilter, HISTORY_LIMIT,
+        AppSettings, AudioTrackOption, CaptionTrack, Channel, FeedFilter, FeedSeen, HISTORY_LIMIT,
         HistoryEntry, PlaylistContents, PlaylistView, SponsorSegment, SubscriptionChange,
         SubscriptionContent, SubscriptionGroup, Video, VideoChapter, VideoList, VideoPreviewFrames,
         VideoProgress, Viewer, WATCH_LATER_PLAYLIST_ID, playlist_queue_entry,
@@ -106,6 +106,8 @@ pub struct AppState {
     /// Every position recorded on this device, and which the server still
     /// needs. See [`crate::local_progress`].
     local_progress: Signal<crate::local_progress::LocalProgress>,
+    /// How far up the feed this device has looked. See [`Self::mark_feed_seen`].
+    pub feed_seen: Signal<FeedSeen>,
     /// Positions already sent but not yet shown on the cached lists. Rewriting
     /// every cached feed page and refetching the playlist previews on each
     /// five-second tick was most of the work of watching a video, so the
@@ -471,6 +473,24 @@ impl AppState {
             self.drop_watched_from_queue(video_id);
         }
         true
+    }
+
+    /// The reader has the top of the feed in view, and `newest` is the first
+    /// video there. Only ever moves forward: a filtered feed's top can be
+    /// older than what the reader has already seen.
+    pub fn mark_feed_seen(mut self, newest: &str) {
+        let current = self.feed_seen.peek().clone();
+        if current.known && current.covers(newest) {
+            return;
+        }
+        let through = match current.through {
+            Some(through) if through.as_str() >= newest => through,
+            _ => newest.to_string(),
+        };
+        self.feed_seen.set(FeedSeen {
+            through: Some(through),
+            known: true,
+        });
     }
 
     /// Send the remembered positions to the server, and show them on every
@@ -1877,6 +1897,7 @@ pub fn AppStateProvider(children: Element) -> Element {
         3000,
         crate::local_progress::LocalProgress::default,
     );
+    let feed_seen = use_persistent_signal("tawny-feed-seen-v1", 1000, FeedSeen::default);
 
     // Whose data the device cache holds. Not told "nobody" while the session
     // is still being looked up: that empties the cache, so every launch would
@@ -1938,6 +1959,7 @@ pub fn AppStateProvider(children: Element) -> Element {
         settings,
         pending_progress: Signal::new(HashMap::new()),
         local_progress,
+        feed_seen,
         unshown_progress: Signal::new(HashMap::new()),
         server_position: Signal::new(None),
         toaster: Signal::new(None),

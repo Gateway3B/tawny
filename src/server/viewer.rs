@@ -219,11 +219,9 @@ impl AppServerState {
         .check()?
         .take(0)?;
         let has_more = rows.len() > FEED_PAGE_SIZE;
-        let mut videos = rows
-            .into_iter()
-            .take(FEED_PAGE_SIZE)
-            .map(Video::from)
-            .collect::<Vec<_>>();
+        let rows = rows.into_iter().take(FEED_PAGE_SIZE).collect::<Vec<_>>();
+        let sort_keys = rows.iter().map(DbVideo::feed_key).collect();
+        let mut videos = rows.into_iter().map(Video::from).collect::<Vec<_>>();
         self.overlay_viewer(owner, &mut videos).await?;
 
         // What a length filter cannot speak for yet, so the screen can say so
@@ -260,6 +258,7 @@ impl AppServerState {
 
         Ok(FeedPage {
             videos,
+            sort_keys,
             has_more,
             without_duration,
             unknown_durations,
@@ -340,6 +339,7 @@ impl AppServerState {
             .collect();
         Ok(FeedPage {
             videos,
+            sort_keys: Vec::new(),
             has_more: picked.len() > start + RECOMMENDATION_PAGE_SIZE,
             without_duration: 0,
             unknown_durations,

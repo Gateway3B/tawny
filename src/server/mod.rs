@@ -430,16 +430,8 @@ struct DbVideo {
     channel_name: String,
     thumbnail_url: String,
     published_at: String,
-    #[allow(
-        dead_code,
-        reason = "Selected so SurrealDB can order by it; never read."
-    )]
     published_sort: String,
     /// Optional: a row written before the column existed, until the backfill.
-    #[allow(
-        dead_code,
-        reason = "Selected so SurrealDB can order by it; never read."
-    )]
     feed_sort: Option<String>,
     duration_seconds: i64,
     view_count: String,
@@ -498,6 +490,16 @@ impl From<DbChannel> for Channel {
                 value.subscription_content.as_deref().unwrap_or_default(),
             ),
         }
+    }
+}
+
+impl DbVideo {
+    /// Where the feed places this row: `feed_sort`, or the publish time for
+    /// a row the backfill has not reached.
+    fn feed_key(&self) -> String {
+        self.feed_sort
+            .clone()
+            .unwrap_or_else(|| self.published_sort.clone())
     }
 }
 

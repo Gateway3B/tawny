@@ -10,9 +10,9 @@ use dioxus_icons::lucide::{
 };
 use g3_route_transitions::animated_navigate;
 use g3_ui::{
-    Avatar, AvatarSize, Badge, Button, ButtonFill, Card, CardVariant, Color, ControlSize,
-    EmptyState, Grid, GridColumns, Img, Progress, Skeleton, SkeletonShape, Space, SwipeAction,
-    SwipeBehavior, SwipeItem, SwipeSide, SwipeState,
+    Avatar, AvatarSize, Badge, Button, ButtonFill, Card, CardVariant, Color, ControlSize, Divider,
+    EmptyState, Grid, GridColumns, Img, Progress, Skeleton, SkeletonShape, Space, Stack,
+    SwipeAction, SwipeBehavior, SwipeItem, SwipeSide, SwipeState, Text, TextTone, TextVariant,
 };
 
 /// The icon for a swipe action. A swipe can be set to any of seven things, so
@@ -48,6 +48,9 @@ pub fn VideoGrid(
     /// a playlist's cards have theirs.
     #[props(default)]
     removes_download: bool,
+    /// The video the feed's "caught up" marker goes in front of: the first
+    /// one that was already there when the reader last looked.
+    caught_up_before: Option<String>,
 ) -> Element {
     let shorts = shorts_layout.unwrap_or(false);
     let empty_copy =
@@ -73,8 +76,20 @@ pub fn VideoGrid(
     super::use_duration_hydration(candidates);
     let videos = videos.read();
 
+    let shown = &videos[..videos.len().min(limit)];
+    let split = caught_up_before
+        .as_deref()
+        .and_then(|id| shown.iter().position(|video| video.id == id))
+        .unwrap_or(shown.len());
+    let (newer, seen) = shown.split_at(split);
     let cards = rsx! {
-        for video in videos.iter().take(limit) {
+        for video in newer {
+            VideoCard { key: "{video.id}", video: video.clone(), playlist_id: playlist_id.clone(), short: shorts, removes_download }
+        }
+        if !seen.is_empty() {
+            CaughtUpMarker {}
+        }
+        for video in seen {
             VideoCard { key: "{video.id}", video: video.clone(), playlist_id: playlist_id.clone(), short: shorts, removes_download }
         }
     };
@@ -101,6 +116,23 @@ pub fn VideoGrid(
             columns: GridColumns::Fit(if shorts { 10.0 } else { 18.0 }),
             gap: Space::Lg,
             {cards}
+        }
+    }
+}
+
+/// Where the new uploads end: everything after it was in the feed the last time
+/// the reader looked. Spans the whole row, so it reads as a boundary rather
+/// than as one more card.
+#[component]
+fn CaughtUpMarker() -> Element {
+    rsx! {
+        div { class: "col-span-full",
+            Stack { gap: Space::Xs,
+                Divider { label: "You're all caught up" }
+                Text { variant: TextVariant::Caption, tone: TextTone::Secondary, class: "text-center",
+                    "Everything below was here the last time you looked."
+                }
+            }
         }
     }
 }
