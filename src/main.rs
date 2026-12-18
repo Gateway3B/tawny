@@ -123,8 +123,8 @@ fn launch_native() {
     // Desktop Media reaches the player through the app's WebView, which its
     // Rust cannot find by itself; until it has a runner its calls answer
     // `Err`. Media is called from components and handlers, where `eval` finds
-    // the page. Not in a hosted build: its host runs the page's Media calls on
-    // a plugin thread that has no Dioxus runtime for `eval`.
+    // the page. A hosted build needs none: under a desktop host the page runs
+    // Media itself, since it is the WebView.
     #[cfg(feature = "desktop")]
     g3_native_plugins::Media::new().set_page_runner(|script| {
         dioxus::document::eval(script);
