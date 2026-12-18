@@ -14,11 +14,8 @@ use crate::{
     state::{AppState, AppStateProvider},
 };
 use dioxus::prelude::*;
-use g3_route_transitions::{
-    Platform as TransitionPlatform, RouteTransitions, detect_platform, set_platform,
-    use_browser_history_transitions,
-};
-use g3_ui::{AppWrapper, ComponentMode, Theme};
+use g3_route_transitions::{RouteTransitions, use_browser_history_transitions};
+use g3_ui::{AppWrapper, ColorScheme, ComponentMode, Theme};
 
 // Statically headed so web builds block first paint on it, the same as
 // g3-ui.css - linking it only at runtime left the app rendering unstyled while
@@ -150,7 +147,7 @@ pub(crate) fn tawny_theme(appearance: Appearance) -> Theme {
             warning: "#f5a524".into(),
             on_warning: "#1a1206".into(),
             danger: "#ff6b6b".into(),
-            color_scheme: "dark".into(),
+            color_scheme: ColorScheme::Dark,
             ..Theme::default()
         },
         Appearance::Light => Theme {
@@ -174,7 +171,7 @@ pub(crate) fn tawny_theme(appearance: Appearance) -> Theme {
             warning: "#a9530b".into(),
             on_warning: "#ffffff".into(),
             danger: "#c93b45".into(),
-            color_scheme: "light".into(),
+            color_scheme: ColorScheme::Light,
             ..Theme::default()
         },
     }
@@ -245,23 +242,24 @@ fn ThemedApp() -> Element {
     let appearance = resolved_appearance(settings.appearance, system_dark);
     use_browser_history_transitions::<Route>();
 
-    // g3-ui and the transition library each keep their own notion of platform,
-    // and both have to agree or the components render one language while the
-    // navigation animates in the other. `Auto` leaves each library on its own
-    // detection, which is the right answer for a packaged build.
+    // `Auto` leaves the components on their own detection, which is the right
+    // answer for a packaged build.
     let component_mode = match settings.platform_style {
         PlatformStyle::Auto => None,
         PlatformStyle::Ios => Some(ComponentMode::Ios),
         PlatformStyle::Material => Some(ComponentMode::Md),
     };
-    // Read from the signal, not the `settings` copy above. Settings hydrate from
-    // local storage after the first render, and an effect that reads no signal
-    // runs exactly once: it applied the default and never saw the saved style,
-    // so the components switched to iOS while every transition stayed Material.
+    // The wrapper's `mode` styles the components but leaves the navigation's
+    // motion alone; `set_mode` sets both, so the screens and their transitions
+    // speak the same platform. Read from the signal, not the `settings` copy
+    // above. Settings hydrate from local storage after the first render, and
+    // an effect that reads no signal runs exactly once: it applied the default
+    // and never saw the saved style, so the components switched to iOS while
+    // every transition stayed Material.
     use_effect(move || match app_state.settings.read().platform_style {
-        PlatformStyle::Auto => set_platform(detect_platform()),
-        PlatformStyle::Ios => set_platform(TransitionPlatform::Ios),
-        PlatformStyle::Material => set_platform(TransitionPlatform::Material),
+        PlatformStyle::Auto => g3_ui::init_auto_mode(),
+        PlatformStyle::Ios => g3_ui::set_mode(ComponentMode::Ios),
+        PlatformStyle::Material => g3_ui::set_mode(ComponentMode::Md),
     });
 
     // View-transition snapshots are painted on the document element, outside

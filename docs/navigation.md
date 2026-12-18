@@ -3,8 +3,10 @@
 Every screen is a variant of `Route` in `src/app.rs`, and how it arrives is
 declared on that variant with `#[transition(..)]`
 ([g3-route-transitions](https://github.com/g3techhq/g3-route-transitions)).
-Components never contain animation code: they call `animated_navigate(route)`
-and the route decides whether that is a push, a sheet or a cross-fade.
+Components never contain animation code: they give a g3-ui component a
+`to: Route`, or call `animated_navigate(route)` when a click does more than
+navigate, and the route decides whether that is a push, a sheet or a
+cross-fade.
 
 ## The shell
 
@@ -49,9 +51,10 @@ catch-all redirect sends an unknown path to the feed.
 
 ## Rules
 
-- Navigate with `animated_navigate(route)`; go back with the header's
-  `BackButton`, which pops and falls back to the page's `back_to` route for a
-  deep link with no history.
+- Navigate with `to: Route` on a g3-ui `Button`, `Card`, `Item` or `NavItem`,
+  or `animated_navigate(route)` from a handler that does more; go back with the
+  header's `BackButton { default_to }`, which pops and falls back to the page's
+  `back_to` route for a deep link with no history.
 - Build `Route` variants; never parse a path string back into one.
 - The shell bridges mouse Back/Forward buttons and browser-navigation keys to
   router history. Native WebViews have a separate document history, so their

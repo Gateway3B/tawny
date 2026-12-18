@@ -2302,7 +2302,7 @@ fn VideoDetailInner(id: String) -> Element {
                         start: rsx! {
                             Avatar { name: channel.name.clone(), src: channel.avatar_url.clone(), size: AvatarSize::Md }
                         },
-                        onclick: move |_| { spawn(animated_navigate(Route::ChannelDetail { id: open_channel_id.clone() })); },
+                        to: Route::ChannelDetail { id: open_channel_id },
                         end: rsx! {
                             Button {
                                 size: ButtonSize::Sm,

@@ -27,9 +27,10 @@ looks, dark mode, the desktop layout and ARIA.
   rather than a wrapper `div` with margins.
 - Names are unprefixed (`Button`, `Card`, `Table`).
 - Slots are `start` / `end` everywhere (buttons, items, cards, the header).
-- `to: Route` on `Button`, `Card`, `Item` and `NavItem` makes it a link. Here,
-  navigate with `onclick` and `animated_navigate` instead, so the transition
-  runs (see [navigation.md](navigation.md)).
+- `to: Route` on `Button`, `Card`, `Item`, `NavItem` and `FabButton` makes it
+  a link that navigates with the route's transition (see
+  [navigation.md](navigation.md)). A `NavItem` with `to` is current on its
+  route and the pages beneath it; pass `selected` only where that differs.
 
 ---
 

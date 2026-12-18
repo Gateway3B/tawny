@@ -162,9 +162,7 @@ pub fn QueuePage() -> Element {
                                     title: playlist_name,
                                     subtitle: "Order: {order_label} · {filter_text}",
                                     start: rsx! { ListVideo { size: 22 } },
-                                    onclick: move |_| {
-                                        spawn(animated_navigate(Route::PlaylistDetail { id: playlist_id.clone() }));
-                                    },
+                                    to: Route::PlaylistDetail { id: playlist_id },
                                     end: rsx! {
                                         Button {
                                             fill: ButtonFill::Clear,

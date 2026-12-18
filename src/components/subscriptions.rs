@@ -5,7 +5,6 @@ use crate::{
 };
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{Check, Pencil, Plus, Sparkles, Tags, Trash2, Users};
-use g3_route_transitions::animated_navigate;
 use g3_ui::{
     Avatar, AvatarSize, BottomSheet, Button, ButtonExpand, ButtonFill, ButtonSize, Card, Checkbox,
     Color, Content, EmptyState, Grid, GridColumns, InfiniteScroll, Input, Item, ItemDetail, List,
@@ -48,7 +47,7 @@ pub fn ChannelCard(channel: Channel) -> Element {
             start: rsx! {
                 Avatar { name: channel.name.clone(), src: channel.avatar_url.clone() }
             },
-            onclick: move |_| { spawn(animated_navigate(Route::ChannelDetail { id: open_channel_id.clone() })); },
+            to: Route::ChannelDetail { id: open_channel_id },
             end: rsx! {
                 Button {
                     size: ButtonSize::Sm,

@@ -13,8 +13,8 @@
 
 use dioxus::prelude::*;
 use g3_ui::{
-    AlertButton, AlertOptions, Button, ButtonExpand, ButtonFill, Card, Color, Content,
-    ContentWidth, Header, HeadingLevel, Input, InputType, Space, Stack, Text, TextTone, use_alert,
+    Button, ButtonExpand, ButtonFill, Card, Color, Content, ContentWidth, Header, HeadingLevel,
+    Input, InputType, Space, Stack, Text, TextTone, use_alert,
 };
 
 use crate::{
@@ -408,13 +408,11 @@ fn AccountForm(account: crate::models::Account) -> Element {
                         let reviewed_owner = deletion_owner.clone();
                         busy.set(true);
                         spawn(async move {
-                        let buttons = vec![AlertButton::cancel("Cancel"), AlertButton::destructive("Delete account")];
-                        if !alerts.show(AlertOptions {
-                            title: "Delete account?".into(),
-                            message: Some("This deletes your account, subscriptions, playlists, queue, history and watch progress from this server. Other devices will be signed out.".into()),
-                            buttons: buttons.clone(),
-                            input: None,
-                        }).await.confirmed(&buttons) { busy.set(false); return; }
+                        if !alerts.confirm_destructive(
+                            "Delete account?",
+                            "This deletes your account, subscriptions, playlists, queue, history and watch progress from this server. Other devices will be signed out.",
+                            "Delete account",
+                        ).await { busy.set(false); return; }
                         if !session.matches(&reviewed_owner) { return; }
                         let result = delete_account(Some(reviewed_owner.clone())).await;
                         if !session.matches(&reviewed_owner) { return; }

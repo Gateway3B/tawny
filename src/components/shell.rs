@@ -6,8 +6,7 @@ use dioxus_icons::lucide::{History, House, List as ListIcon, ListVideo, Search, 
 use g3_native_plugins::Media;
 use g3_route_transitions::{
     NavigationTransition, ROUTE_TRANSITION_PERSISTENT_REGION_CLASS, RouteTransitionPageRegion,
-    animated_back_or_navigate, animated_navigate, animated_navigate_with,
-    use_native_back_navigation_with_layer,
+    animated_navigate, animated_navigate_with, use_native_back_navigation_with_layer,
 };
 use g3_ui::{
     AdaptiveNav, BackButton, Button, ButtonFill, Color, Header, NavItem, Space, Stack, StackAlign,
@@ -223,11 +222,7 @@ pub fn PageHeader(
         Some(home) => rsx! {
             // Popping keeps the two back affordances agreeing; the route is
             // only a fallback for a deep link with nothing to pop.
-            BackButton {
-                onclick: move |_| {
-                    spawn(animated_back_or_navigate(home.clone()));
-                },
-            }
+            BackButton { default_to: home }
         },
         None => rsx! {
             Stack { horizontal: true, gap: Space::Sm, align: StackAlign::Center, class: "px-2",
@@ -257,21 +252,21 @@ pub fn PageHeader(
                     Button {
                         fill: ButtonFill::Clear,
                         aria_label: format!("Queue, {} videos", app_state.with_viewer(|viewer| viewer.queue.len())),
-                        onclick: move |_| { spawn(animated_navigate(Route::QueuePage {})); },
+                        to: Route::QueuePage {},
                         ListVideo { size: 20 }
                     }
 
                     Button {
                         fill: ButtonFill::Clear,
                         aria_label: "History",
-                        onclick: move |_| { spawn(animated_navigate(Route::HistoryPage {})); },
+                        to: Route::HistoryPage {},
                         History { size: 20 }
                     }
 
                     Button {
                         fill: ButtonFill::Clear,
                         aria_label: "Settings",
-                        onclick: move |_| { spawn(animated_navigate(Route::SettingsPage {})); },
+                        to: Route::SettingsPage {},
                         Settings { size: 20 }
                     }
                 }
@@ -296,8 +291,10 @@ fn ToasterBridge() -> Element {
     }
 }
 
-/// ToastOptions in g3-ui 0.6 cannot carry an action. Keep this action-bearing
-/// toast in the app's bridge so it survives the card and page that opened it.
+/// The Undo toast for a playlist removal. A queued toast (`ToastOptions`) can
+/// carry an action but tells nobody when it closes, and closing this one has
+/// to drop the removal it offers to undo. Kept in the app's bridge so it
+/// survives the card and page that opened it.
 #[component]
 fn UndoRemovalToast(message: String) -> Element {
     let mut app_state = use_context::<AppState>();
@@ -475,15 +472,15 @@ fn ShellContent() -> Element {
                 }
                 NavItem {
                     label: "Search",
-                    selected: matches!(route, Route::Explore {}),
                     icon: rsx! { Search { size: 22 } },
-                    onclick: move |_| { spawn(animated_navigate(Route::Explore {})); },
+                    to: Route::Explore {},
                 }
                 NavItem {
                     label: "Subscriptions",
+                    // A channel, at /channel/:id, is not beneath the tab's path.
                     selected: matches!(route, Route::Subscriptions {} | Route::ChannelDetail { .. }),
                     icon: rsx! { Users { size: 22 } },
-                    onclick: move |_| { spawn(animated_navigate(Route::Subscriptions {})); },
+                    to: Route::Subscriptions {},
                 }
             }
         }
