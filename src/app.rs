@@ -249,10 +249,9 @@ fn ThemedApp() -> Element {
         PlatformStyle::Ios => Some(ComponentMode::Ios),
         PlatformStyle::Material => Some(ComponentMode::Md),
     };
-    // The wrapper's `mode` styles the components but leaves the navigation's
-    // motion alone; `set_mode` sets both, so the screens and their transitions
-    // speak the same platform. Read from the signal, not the `settings` copy
-    // above. Settings hydrate from local storage after the first render, and
+    // The wrapper's `mode` sets the components and the navigation's motion,
+    // but Auto passes none, so the global mode still has to follow the
+    // setting. Read from the signal, not the `settings` copy above. Settings hydrate from local storage after the first render, and
     // an effect that reads no signal runs exactly once: it applied the default
     // and never saw the saved style, so the components switched to iOS while
     // every transition stayed Material.
