@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use dioxus_icons::lucide::{Check, History, ListVideo, Play, Trash2, Tv};
 use g3_route_transitions::{ROUTE_TRANSITION_OVERLAY_REGION_CLASS, animated_navigate};
 use g3_ui::{
-    Avatar, AvatarSize, BottomSheet, Button, ButtonFill, ButtonSize, Card, Chip, Color, Content,
+    Avatar, AvatarSize, BottomSheet, Button, ButtonFill, Card, Chip, Color, Content, ControlSize,
     EmptyState, InfiniteScroll, Shelf, Space, Spinner, Stack, StackAlign, Text, TextTone,
     TextVariant,
 };
@@ -166,7 +166,7 @@ pub fn QueuePage() -> Element {
                                     end: rsx! {
                                         Button {
                                             fill: ButtonFill::Clear,
-                                            size: ButtonSize::Sm,
+                                            size: ControlSize::Sm,
                                             aria_label: "Stop playing this playlist",
                                             onclick: move |_| {
                                                 if app_state.clear_playlist_run() {

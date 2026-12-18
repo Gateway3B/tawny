@@ -10,7 +10,7 @@ use dioxus_icons::lucide::{
 };
 use g3_route_transitions::animated_navigate;
 use g3_ui::{
-    Avatar, AvatarSize, Badge, Button, ButtonFill, ButtonSize, Card, CardVariant, Color,
+    Avatar, AvatarSize, Badge, Button, ButtonFill, Card, CardVariant, Color, ControlSize,
     EmptyState, Grid, GridColumns, Img, Progress, Skeleton, SkeletonShape, Space, SwipeAction,
     SwipeBehavior, SwipeItem, SwipeSide, SwipeState,
 };
@@ -348,7 +348,7 @@ pub fn VideoCard(
                     end: rsx! {
                         Button {
                             fill: ButtonFill::Clear,
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             aria_label: "Video actions",
                             onclick: move |_| tap_menu(()),
                             EllipsisVertical { size: 20 }
@@ -382,7 +382,7 @@ pub fn VideoCard(
             if let Some(remove) = desktop_remove {
                 div { class: "video-card-remove video-card-remove-desktop",
                     Button {
-                        size: ButtonSize::Sm,
+                        size: ControlSize::Sm,
                         color: Color::Neutral,
                         aria_label: remove_label,
                         onclick: move |_| remove(()),

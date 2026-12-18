@@ -14,9 +14,9 @@ use dioxus_icons::lucide::{
 use g3_cache::use_cached;
 use g3_route_transitions::animated_navigate;
 use g3_ui::{
-    BottomSheet, Button, ButtonFill, ButtonSize, Card, Chip, Color, ConfirmModal, Content, Divider,
-    DividerOrientation, EmptyState, Grid, GridColumns, Img, InfiniteScroll, Input, Item, List,
-    ListLines, ListVariant, Modal, ReorderEvent, ReorderHandle, ReorderItem, ReorderLayout,
+    BottomSheet, Button, ButtonFill, Card, Chip, Color, ConfirmModal, Content, ControlSize,
+    Divider, DividerOrientation, EmptyState, Grid, GridColumns, Img, InfiniteScroll, Input, Item,
+    List, ListLines, ListVariant, Modal, ReorderEvent, ReorderHandle, ReorderItem, ReorderLayout,
     ReorderList, SegmentButton, SegmentGroup, Shelf, Space, Spinner, Stack, StackAlign, SwipeItem,
     Text, TextTone,
 };
@@ -412,7 +412,7 @@ pub fn Playlists() -> Element {
                                             end: rsx! {
                                                 Button {
                                                     fill: ButtonFill::Clear,
-                                                    size: ButtonSize::Sm,
+                                                    size: ControlSize::Sm,
                                                     aria_label: "Actions for {row.name}",
                                                     onclick: move |event: MouseEvent| {
                                                         event.stop_propagation();

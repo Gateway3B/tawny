@@ -32,7 +32,7 @@ mod hosted {
     use dioxus::prelude::*;
     use dioxus_icons::lucide::{Download, RefreshCw};
     use g3_ui::{
-        Button, ButtonFill, ButtonSize, Card, Color, Item, List, ListVariant, Space, Stack, Text,
+        Button, ButtonFill, Card, Color, ControlSize, Item, List, ListVariant, Space, Stack, Text,
         TextVariant,
     };
     use serde::Deserialize;
@@ -106,7 +106,7 @@ mod hosted {
                             Button {
                                 fill: if action.kind == "Check" { ButtonFill::Outline } else { ButtonFill::Solid },
                                 color: if action.kind == "Check" { Color::Neutral } else { Color::Accent },
-                                size: ButtonSize::Sm,
+                                size: ControlSize::Sm,
                                 start: rsx! { Download { size: 16 } },
                                 onclick: move |_| {
                                     let kind = action.kind.clone();
@@ -141,7 +141,7 @@ pub(crate) mod native {
     use dioxus_icons::lucide::{Download, RefreshCw};
     use g3_native_plugins::{Updater, UpdaterState};
     use g3_ui::{
-        Button, ButtonFill, ButtonSize, Card, Color, Item, List, ListVariant, Space, Stack, Text,
+        Button, ButtonFill, Card, Color, ControlSize, Item, List, ListVariant, Space, Stack, Text,
         TextVariant,
     };
 
@@ -195,7 +195,7 @@ pub(crate) mod native {
                             Button {
                                 fill: if action == Action::Check { ButtonFill::Outline } else { ButtonFill::Solid },
                                 color: if action == Action::Check { Color::Neutral } else { Color::Accent },
-                                size: ButtonSize::Sm,
+                                size: ControlSize::Sm,
                                 start: rsx! { Download { size: 16 } },
                                 onclick: move |_| {
                                     let updater = Updater::new();

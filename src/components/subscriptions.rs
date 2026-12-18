@@ -6,10 +6,10 @@ use crate::{
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{Check, Pencil, Plus, Sparkles, Tags, Trash2, Users};
 use g3_ui::{
-    Avatar, AvatarSize, BottomSheet, Button, ButtonExpand, ButtonFill, ButtonSize, Card, Checkbox,
-    Color, Content, EmptyState, Grid, GridColumns, InfiniteScroll, Input, Item, ItemDetail, List,
-    ListLines, ListVariant, Modal, Searchbar, Skeleton, SkeletonShape, Space, Stack, StackAlign,
-    Text, TextTone, TextVariant,
+    Avatar, AvatarSize, BottomSheet, Button, ButtonExpand, ButtonFill, Card, Checkbox, Color,
+    Content, ControlSize, EmptyState, Grid, GridColumns, InfiniteScroll, Input, Item, ItemDetail,
+    List, ListLines, ListVariant, Modal, Searchbar, Skeleton, SkeletonShape, Space, Stack,
+    StackAlign, Text, TextTone, TextVariant,
 };
 use std::collections::HashSet;
 
@@ -50,7 +50,7 @@ pub fn ChannelCard(channel: Channel) -> Element {
             to: Route::ChannelDetail { id: open_channel_id },
             end: rsx! {
                 Button {
-                    size: ButtonSize::Sm,
+                    size: ControlSize::Sm,
                     fill: if is_subscribed { ButtonFill::Outline } else { ButtonFill::Solid },
                     color: if is_subscribed { Color::Neutral } else { Color::Accent },
                     "aria-pressed": if is_subscribed { "true" } else { "false" },
@@ -66,7 +66,7 @@ pub fn ChannelCard(channel: Channel) -> Element {
             // stand out while scrolling the whole list.
             if is_subscribed {
                 Button {
-                    size: ButtonSize::Sm,
+                    size: ControlSize::Sm,
                     fill: ButtonFill::Clear,
                     color: Color::Neutral,
                     class: "max-w-full [&_.g3-btn-label]:truncate",
@@ -312,7 +312,7 @@ pub fn Subscriptions() -> Element {
                     subtitle: "Group channels to filter your feed with one tap.",
                     end: rsx! {
                         Button {
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             fill: ButtonFill::Clear,
                             start: rsx! { Plus { size: 16 } },
                             onclick: move |_| {
@@ -352,7 +352,7 @@ pub fn Subscriptions() -> Element {
                                                 Button {
                                                     fill: ButtonFill::Clear,
                                                     color: Color::Neutral,
-                                                    size: ButtonSize::Sm,
+                                                    size: ControlSize::Sm,
                                                     aria_label: "Rename {group.name}",
                                                     onclick: move |_| {
                                                         renaming.set(Some(rename_id.clone()));
@@ -364,7 +364,7 @@ pub fn Subscriptions() -> Element {
                                                 Button {
                                                     fill: ButtonFill::Clear,
                                                     color: Color::Danger,
-                                                    size: ButtonSize::Sm,
+                                                    size: ControlSize::Sm,
                                                     aria_label: "Delete {group.name}",
                                                     onclick: move |_| {
                                                         if let Some(name) = app_state.delete_subscription_group(&delete_id) {
@@ -432,7 +432,7 @@ pub fn Subscriptions() -> Element {
                 Stack {
                     Stack { horizontal: true, gap: Space::Sm, align: StackAlign::Center,
                         Button {
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             fill: ButtonFill::Outline,
                             start: rsx! { Sparkles { size: 16 } },
                             disabled: subscribed.is_empty(),
@@ -467,7 +467,7 @@ pub fn Subscriptions() -> Element {
                         }
                         div { class: "flex-1" }
                         Button {
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             fill: ButtonFill::Clear,
                             color: Color::Neutral,
                             // An icon: with words, three buttons did not fit a
@@ -482,7 +482,7 @@ pub fn Subscriptions() -> Element {
                             },
                             Pencil { size: 18 }
                         }
-                        Button { size: ButtonSize::Sm, onclick: move |_| editor_open.set(false), "Done" }
+                        Button { size: ControlSize::Sm, onclick: move |_| editor_open.set(false), "Done" }
                     }
                     Searchbar { value: group_search, placeholder: "Search subscribed channels", debounce_ms: 0 }
                     if subscribed.is_empty() {
@@ -542,7 +542,7 @@ pub fn Subscriptions() -> Element {
                 Stack {
                     Stack { horizontal: true, gap: Space::Sm, align: StackAlign::Center,
                         Button {
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             fill: ButtonFill::Clear,
                             color: Color::Neutral,
                             onclick: move |_| {
@@ -553,7 +553,7 @@ pub fn Subscriptions() -> Element {
                         }
                         div { class: "flex-1" }
                         Button {
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             disabled: picked_count == 0,
                             onclick: move |_| {
                                 let Some(group_id) = editing_group.peek().clone() else { return };

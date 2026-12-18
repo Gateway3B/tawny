@@ -21,8 +21,8 @@ use g3_route_transitions::{
     ROUTE_TRANSITION_OVERLAY_REGION_CLASS, animated_back_or_navigate, animated_navigate,
 };
 use g3_ui::{
-    Avatar, AvatarSize, Badge, BottomSheet, Button, ButtonExpand, ButtonFill, ButtonSize, Card,
-    CardVariant, Chip, Color, Content, EmptyState, HeadingLevel, InfiniteScroll, Item, LayoutSize,
+    Avatar, AvatarSize, Badge, BottomSheet, Button, ButtonExpand, ButtonFill, Card, CardVariant,
+    Chip, Color, Content, ControlSize, EmptyState, HeadingLevel, InfiniteScroll, Item, LayoutSize,
     List, ListLines, SheetBackdrop, Shelf, Skeleton, SkeletonShape, Space, Spinner, Stack,
     StackAlign, Text, TextTone, TextVariant, use_layout_size,
 };
@@ -1438,7 +1438,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                             Button {
                                 fill: ButtonFill::Outline,
                                 color: Color::Neutral,
-                                size: ButtonSize::Sm,
+                                size: ControlSize::Sm,
                                 start: rsx! { Copy { size: 15 } },
                                 onclick: {
                                     let report = failure.report(&video.id);
@@ -1473,7 +1473,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                             Button {
                                 fill: ButtonFill::Outline,
                                 color: Color::Neutral,
-                                size: ButtonSize::Sm,
+                                size: ControlSize::Sm,
                                 onclick: move |_| use_embed.set(true),
                                 "Use YouTube embed"
                             }
@@ -2235,7 +2235,7 @@ fn VideoDetailInner(id: String) -> Element {
                     Button {
                         fill: ButtonFill::Outline,
                         color: Color::Neutral,
-                        size: ButtonSize::Sm,
+                        size: ControlSize::Sm,
                         start: watched_icon,
                         onclick: move |_| {
                             app_state.mark_watched(&watched_video, !is_watched);
@@ -2250,7 +2250,7 @@ fn VideoDetailInner(id: String) -> Element {
                     Button {
                         fill: ButtonFill::Outline,
                         color: Color::Neutral,
-                        size: ButtonSize::Sm,
+                        size: ControlSize::Sm,
                         start: rsx! { Clock { size: 17 } },
                         onclick: move |_| {
                             app_state.playlist_picker_video.set(Some(playlist_video.clone()));
@@ -2262,7 +2262,7 @@ fn VideoDetailInner(id: String) -> Element {
                     Button {
                         fill: ButtonFill::Outline,
                         color: Color::Neutral,
-                        size: ButtonSize::Sm,
+                        size: ControlSize::Sm,
                         start: rsx! { Share2 { size: 17 } },
                         onclick: move |_| app_state.open_share(share_video.clone()),
                         "Share"
@@ -2273,7 +2273,7 @@ fn VideoDetailInner(id: String) -> Element {
                     Button {
                         fill: ButtonFill::Outline,
                         color: Color::Neutral,
-                        size: ButtonSize::Sm,
+                        size: ControlSize::Sm,
                         start: rsx! { PictureInPicture { size: 17 } },
                         onclick: move |_| toggle_picture_in_picture(),
                         "PiP"
@@ -2305,7 +2305,7 @@ fn VideoDetailInner(id: String) -> Element {
                         to: Route::ChannelDetail { id: open_channel_id },
                         end: rsx! {
                             Button {
-                                size: ButtonSize::Sm,
+                                size: ControlSize::Sm,
                                 fill: if is_subscribed { ButtonFill::Outline } else { ButtonFill::Solid },
                                 color: if is_subscribed { Color::Neutral } else { Color::Accent },
                                 "aria-pressed": if is_subscribed { "true" } else { "false" },
@@ -2342,7 +2342,7 @@ fn VideoDetailInner(id: String) -> Element {
                         }
                         Button {
                             fill: ButtonFill::Clear,
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             onclick: move |_| retry_details.call(()),
                             "Try again"
                         }
@@ -2361,7 +2361,7 @@ fn VideoDetailInner(id: String) -> Element {
                         }
                         Button {
                             fill: ButtonFill::Clear,
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             onclick: move |_| description_expanded.toggle(),
                             if description_expanded() { "Show less" } else { "Show more" }
                         }

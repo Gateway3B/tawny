@@ -310,7 +310,7 @@ fn UndoRemovalToast(message: String) -> Element {
             action: rsx! {
                 Button {
                     fill: ButtonFill::Clear,
-                    size: g3_ui::ButtonSize::Sm,
+                    size: g3_ui::ControlSize::Sm,
                     onclick: move |_| app_state.undo_playlist_removal(),
                     "Undo"
                 }

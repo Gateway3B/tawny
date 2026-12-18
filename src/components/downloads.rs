@@ -14,8 +14,8 @@ use dioxus::prelude::*;
 use dioxus_icons::lucide::{CircleCheck, Download, FileOutput, RotateCw, Trash2, X};
 use g3_route_transitions::animated_navigate;
 use g3_ui::{
-    Avatar, AvatarSize, Badge, BottomSheet, Button, ButtonExpand, ButtonFill, ButtonSize, Card,
-    CardVariant, Color, ConfirmModal, Content, EmptyState, Grid, GridColumns, Img, Item,
+    Avatar, AvatarSize, Badge, BottomSheet, Button, ButtonExpand, ButtonFill, Card, CardVariant,
+    Color, ConfirmModal, Content, ControlSize, EmptyState, Grid, GridColumns, Img, Item,
     ItemDetail, List, ListLines, Progress, Space, Stack, StackAlign, Text, TextTone,
 };
 
@@ -125,7 +125,7 @@ pub fn Downloads() -> Element {
                         if failed_count > 0 {
                             Button {
                                 fill: ButtonFill::Outline,
-                                size: ButtonSize::Sm,
+                                size: ControlSize::Sm,
                                 start: rsx! { RotateCw { size: 15 } },
                                 onclick: retry_failed,
                                 if failed_count == 1 { "Retry failed" } else { "Retry {failed_count} failed" }
@@ -134,7 +134,7 @@ pub fn Downloads() -> Element {
                         Button {
                             fill: ButtonFill::Outline,
                             color: Color::Danger,
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             start: rsx! { Trash2 { size: 15 } },
                             onclick: ask_remove_all,
                             "Remove all"
@@ -309,7 +309,7 @@ fn DownloadRow(entry: DownloadEntry) -> Element {
                         Button {
                             fill: ButtonFill::Clear,
                             color: Color::Neutral,
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             aria_label: format!("Try downloading {remove_title} again"),
                             onclick: retry,
                             RotateCw { size: 18 }
@@ -326,7 +326,7 @@ fn DownloadRow(entry: DownloadEntry) -> Element {
             }
             div { class: "video-card-remove video-card-remove-desktop",
                 Button {
-                    size: ButtonSize::Sm,
+                    size: ControlSize::Sm,
                     color: Color::Neutral,
                     aria_label: desktop_remove_label,
                     onclick: remove,
@@ -383,7 +383,7 @@ pub fn DownloadButton(video: ReadSignal<Video>) -> Element {
         Button {
             fill: ButtonFill::Outline,
             color: if state == Some(DownloadState::Done) { Color::Success } else { Color::Neutral },
-            size: ButtonSize::Sm,
+            size: ControlSize::Sm,
             start: icon,
             onclick: open,
             "{label}"

@@ -12,7 +12,7 @@ use dioxus_icons::lucide::{
     Captions, Download, Gauge, Languages, RotateCw, ShieldCheck, Smartphone, Upload,
 };
 use g3_ui::{
-    Button, ButtonFill, ButtonSize, Card, Color, Content, ContentWidth, Grid, GridColumns, Input,
+    Button, ButtonFill, Card, Color, Content, ContentWidth, ControlSize, Grid, GridColumns, Input,
     InputType, Item, List, ListLines, ListVariant, SegmentButton, SegmentGroup, Select,
     SelectOption, SelectWidth, Space, Stack, Text, TextVariant, Toggle,
 };
@@ -503,7 +503,7 @@ fn SubscriptionTransferCard() -> Element {
                             key: "{format.file_name()}",
                             fill: ButtonFill::Outline,
                             color: Color::Neutral,
-                            size: ButtonSize::Sm,
+                            size: ControlSize::Sm,
                             start: rsx! { Download { size: 16 } },
                             onclick: move |_| {
                                 let viewer = app_state.viewer.peek().as_ref().and_then(|viewer| viewer.as_ref().ok()).cloned().unwrap_or_default();
