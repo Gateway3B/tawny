@@ -2836,7 +2836,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3683,9 +3683,9 @@ dependencies = [
 
 [[package]]
 name = "g3-native-plugins"
-version = "0.7.0"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c909cf6333b7d1cef1976ec045cf62fae26f2a5863a2e4358c972a847b03fd31"
+checksum = "0c18f2338b1c22894f6e1789dac07b3191bbeb2681efb348385398b76abb8212"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
