@@ -181,6 +181,25 @@
     return null;
   }
 
+  /// How close to the end a stopped clock counts as the end.
+  const END_STALL_WINDOW_SECONDS = 1.5;
+  /// How long the clock has to have stood still there first.
+  const END_STALL_SECONDS = 1.5;
+
+  /// Whether playback has stopped just short of the end and will not get
+  /// there. Some streams declare a duration a second or so longer than the
+  /// media they hold (separate audio and video that end apart, or a last
+  /// segment shorter than listed), and the element then waits at the last
+  /// frame for data that never comes: no `ended`, so autoplay never moved on.
+  /// In the foreground too, unlike the background recovery: nudging cannot
+  /// fetch media that does not exist.
+  function stalledAtEnd(sample) {
+    if (!sample.intent || sample.ended || sample.busy || sample.seeking) return false;
+    if (!Number.isFinite(sample.duration) || sample.duration <= 0) return false;
+    if (sample.duration - sample.position > END_STALL_WINDOW_SECONDS) return false;
+    return sample.stalledFor >= END_STALL_SECONDS;
+  }
+
   function bufferedAheadOf(video) {
     const at = video.currentTime;
     const ranges = video.buffered;
@@ -1885,7 +1904,19 @@
       root.querySelector("[data-player-native-playback-stop]")?.click();
       updatePlaybackState();
     });
-    listen(video, "ended", () => {
+    // Once per load: a stream that stalled at its end is finished by the
+    // watchdog, and the real `ended` a late segment might still bring must not
+    // advance a second time. Seeking back, or a new source, starts it over.
+    let finishHandled = false;
+    listen(video, "loadstart", () => {
+      finishHandled = false;
+    });
+    listen(video, "seeking", () => {
+      if (!video.ended) finishHandled = false;
+    });
+    function finishPlayback(stalled) {
+      if (finishHandled) return;
+      finishHandled = true;
       // Advancing is Rust's decision: it owns the queue and the setting. This
       // only reports that the video finished.
       const next = autoplayEnabled && controls.querySelector("[data-player-autoplay-next]");
@@ -1901,10 +1932,14 @@
       }
       setStarting(false);
       setPlaybackIntent(false);
+      // A stalled element still counts itself as playing; stopping it is what
+      // puts Play back on the controls and lets the media session go.
+      if (stalled) video.pause();
       updatePlaybackState();
       root.querySelector("[data-player-native-playback-stop]")?.click();
       next?.click();
-    });
+    }
+    listen(video, "ended", () => finishPlayback(false));
     // The system media controls extrapolate position from the last report, so
     // a seek or speed change has to be reported too. Uses the intent rather
     // than `paused`, which Shaka flips briefly while buffering a seek.
@@ -1942,6 +1977,25 @@
         if (!playbackIntent) backgroundKicks = 0;
       }
       if (video.__g3PlaybackIntent === false) return;
+      if (
+        stalledAtEnd({
+          intent: playbackIntent,
+          ended: video.ended,
+          busy: starting || scrubbing || pipTransition,
+          seeking: video.seeking,
+          position: video.currentTime,
+          duration: video.duration,
+          stalledFor: (now - watchedSince) / 1000,
+        })
+      ) {
+        window.TawnyTransport?.record?.({
+          phase: "stalled-at-end",
+          position: video.currentTime,
+          duration: video.duration,
+        });
+        finishPlayback(true);
+        return;
+      }
       const unfocusedVisible =
         document.visibilityState === "visible" && playerBackgrounded(document);
       const action = backgroundRecovery({
