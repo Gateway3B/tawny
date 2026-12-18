@@ -161,6 +161,10 @@ pub(crate) struct YtdlpFormat {
     pub(crate) format_note: Option<String>,
     #[serde(default)]
     pub(crate) language: Option<String>,
+    /// yt-dlp's 10 for the track YouTube marks `audioIsDefault`: a dubbed
+    /// upload's original audio. The others are -1, or -10 when descriptive.
+    #[serde(default)]
+    pub(crate) language_preference: Option<i32>,
     #[serde(default)]
     pub(crate) has_drm: Option<bool>,
     #[serde(default)]
@@ -194,6 +198,11 @@ impl YtdlpFormat {
 
     fn audio_codec(&self) -> Option<&str> {
         Self::codec(&self.acodec)
+    }
+
+    fn is_original_audio(&self) -> bool {
+        self.language_preference
+            .is_some_and(|preference| preference >= 10)
     }
 
     /// Adaptive formats carry exactly one of the two streams.
@@ -1005,6 +1014,7 @@ pub(crate) async fn ytdlp_playback_source(
         .filter_map(|((format, _, kind, url), ranges)| {
             let ranges = ranges?;
             let mime_type = format.mime_type(kind.clone())?;
+            let original_audio = kind == PlaybackTrackKind::Audio && format.is_original_audio();
             Some(PlaybackTrack {
                 kind,
                 url: url.to_string(),
@@ -1018,7 +1028,10 @@ pub(crate) async fn ytdlp_playback_source(
                 quality_label: format.format_note.clone(),
                 language: format.language.clone(),
                 label: None,
-                is_default: false,
+                // Becomes the manifest's main audio role, which is how Shaka
+                // finds the original when the viewer's language is not on
+                // offer. Unmarked, it took the first dub listed.
+                is_default: original_audio,
                 init_range: Some(PlaybackByteRange {
                     start: 0,
                     end: ranges.init_end,
@@ -1117,5 +1130,26 @@ mod retry_tests {
     fn a_video_youtube_will_never_serve_is_not_retried() {
         assert!(!classify_ytdlp_error("ERROR: [youtube] abc: Video unavailable").retryable);
         assert!(!classify_ytdlp_error("ERROR: Sign in to confirm your age").retryable);
+    }
+}
+
+#[cfg(test)]
+mod original_audio_tests {
+    use super::YtdlpFormat;
+
+    fn format(language_preference: Option<i32>) -> YtdlpFormat {
+        let mut json = serde_json::json!({ "format_id": "140-1", "acodec": "mp4a.40.2" });
+        if let Some(preference) = language_preference {
+            json["language_preference"] = preference.into();
+        }
+        serde_json::from_value(json).expect("a yt-dlp format")
+    }
+
+    #[test]
+    fn only_the_track_youtube_marks_default_is_the_original() {
+        assert!(format(Some(10)).is_original_audio());
+        assert!(!format(Some(-1)).is_original_audio());
+        assert!(!format(Some(-10)).is_original_audio());
+        assert!(!format(None).is_original_audio());
     }
 }

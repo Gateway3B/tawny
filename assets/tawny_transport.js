@@ -683,7 +683,17 @@
     );
     let lastError = new Error("No in-app playback source was available");
     const resumeTime = rememberedPosition(video, options);
-    const recoveryOptions = { ...options, startTime: resumeTime };
+    // A reload within one video - a renewed session, the next source after a
+    // failure - builds a new Shaka player, and that one only knew the
+    // settings' language. When the viewer's language was not on offer, or they
+    // had picked another, the reload chose again from scratch and could land
+    // on any dub, mid-video, with no switcher if the new source had one track.
+    const playing = playingAudioLanguage(video, options.videoId);
+    const recoveryOptions = {
+      ...options,
+      startTime: resumeTime,
+      ...(playing ? { preferredAudioLanguage: playing } : {}),
+    };
     // The element is rendered with `autoplay`, which starts it on its own as
     // soon as a new source has enough data, play() or not.
     if (options.startPaused) video.autoplay = false;
@@ -925,6 +935,15 @@
   // one for you - not always the original, and not always one you speak. Shaka
   // already models these as separate audio languages on the variants; this just
   // reads them out and lets the player pick.
+  /// The language the player is on now, if it is still playing `videoId`.
+  function playingAudioLanguage(video, videoId) {
+    const runtime = runtimes.get(video);
+    if (!videoId || !runtime?.player || runtime.options?.videoId !== videoId) return null;
+    if (typeof runtime.player.getVariantTracks !== "function") return null;
+    const language = runtime.player.getVariantTracks().find((track) => track.active)?.language;
+    return language && language !== "und" ? language : null;
+  }
+
   function audioTrackState(video) {
     const runtime = runtimes.get(video);
     if (!runtime?.player || typeof runtime.player.getVariantTracks !== "function") {

@@ -500,3 +500,38 @@ test("a stream that fails after seeking back recovers where the viewer went, not
   assert.equal(h.video.currentTime, 30);
   await h.transport.detach(h.video);
 });
+
+test("a renewed stream keeps the audio language that was playing", async () => {
+  const h = harness(async () => ({ ok: true, json: async () => session("renewed") }));
+  await h.transport.attach(h.video, session(), {
+    videoId: "video",
+    refreshUrl: "/renew",
+    preferredAudioLanguage: "en",
+  });
+  // No English on offer, so the stream's own choice was playing: the original
+  // Spanish. A renewal that asked for English again could land on any dub.
+  h.players[0].variants = [
+    { id: 1, language: "es", active: true },
+    { id: 2, language: "de", active: false },
+  ];
+  h.fail();
+  await h.settle();
+  assert.equal(h.players.length, 2);
+  assert.equal(h.players[1].configurationAtLoad.preferredAudioLanguage, "es");
+  await h.transport.detach(h.video);
+});
+
+test("a new video starts from the settings' language, not the last video's", async () => {
+  const h = harness();
+  await h.transport.attach(h.video, session(), {
+    videoId: "first",
+    preferredAudioLanguage: "en",
+  });
+  h.players[0].variants = [{ id: 1, language: "es", active: true }];
+  await h.transport.attach(h.video, session("second"), {
+    videoId: "second",
+    preferredAudioLanguage: "en",
+  });
+  assert.equal(h.players.at(-1).configurationAtLoad.preferredAudioLanguage, "en");
+  await h.transport.detach(h.video);
+});
