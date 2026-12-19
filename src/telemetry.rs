@@ -68,8 +68,7 @@ pub(crate) enum Diagnostic {
     ChannelInterestUnavailable,
     PlaybackTailRetry,
     PlaybackTracksResolved,
-    PlaybackHlsFallback,
-    PlaybackExtractionFailed,
+    PlaybackHls,
     PlaybackUnavailable,
     MetadataListUnavailable,
     MetadataExtractFailed,
@@ -106,8 +105,7 @@ impl Diagnostic {
             Self::ChannelInterestUnavailable => "channel_interest_unavailable",
             Self::PlaybackTailRetry => "playback_tail_retry",
             Self::PlaybackTracksResolved => "playback_tracks_resolved",
-            Self::PlaybackHlsFallback => "playback_hls_fallback",
-            Self::PlaybackExtractionFailed => "playback_extraction_failed",
+            Self::PlaybackHls => "playback_hls",
             Self::PlaybackUnavailable => "playback_unavailable",
             Self::MetadataListUnavailable => "metadata_list_unavailable",
             Self::MetadataExtractFailed => "metadata_extract_failed",
@@ -194,7 +192,7 @@ mod tests {
     fn service_diagnostics_and_playback_timing_have_a_small_fixed_field_set() {
         let capture = Capture::default();
         tracing::subscriber::with_default(subscriber(capture.clone()), || {
-            diagnostic(Diagnostic::PlaybackExtractionFailed);
+            diagnostic(Diagnostic::PlaybackHls);
             diagnostic(Diagnostic::RuntimePanic);
             best_effort_failures(Diagnostic::FirstFetchFailed, 0);
             best_effort_failures(Diagnostic::FirstFetchFailed, 2);
@@ -214,7 +212,7 @@ mod tests {
         assert_eq!(
             fields,
             vec![
-                serde_json::json!({"message":"service_event", "code":"playback_extraction_failed"}),
+                serde_json::json!({"message":"service_event", "code":"playback_hls"}),
                 serde_json::json!({"message":"service_event", "code":"runtime_panic"}),
                 serde_json::json!({"message":"best_effort_failed", "code":"first_fetch_failed", "failed":2}),
                 serde_json::json!({"message":"playback_resolved", "sources":2, "extract_ms":10, "ranges_ms":20, "verify_ms":30, "total_ms":40}),

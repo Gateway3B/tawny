@@ -10,9 +10,9 @@ A `PlaybackSource` carries a `protocol` of `Sabr`, `Hls`, `Dash`, `Progressive`,
 
 Resolving a session costs several seconds, nearly all of it yt-dlp, so the server holds each resolved session in memory for an hour. Concurrent asks for one video share a single resolve task. Proxy registrations are minted per hand-out, so a held session gets their full lifetime. Only sessions with a yt-dlp source are reused; the embed or gated extractor URLs are re-resolved on the next ask. Clients ask ahead: the player warms whatever is up next in the queue once the current video's session is in, and a watch page requests playback alongside its details instead of after them. A player whose session stopped working asks with `fresh=true`, which discards the held session.
 
-Stream URLs come from the Compose-managed yt-dlp service, joined to the extractor's stream layout by itag. The sidecar checks its adjacent bgutil provider before invoking yt-dlp with it, leaving the player client to yt-dlp, and also owns the fallback used to enumerate channel Shorts. When YouTube answers with its "confirm you're not a bot" check, the sidecar asks again through `visionos`, then `tv_samsung`, then `web_embedded` (`BOT_CHECK_FALLBACK_CLIENTS`), one client per run, within the same extraction limit: in December 2026 yt-dlp's own clients met that check on about half of a server's requests, and the next client almost always played. A bot check that survives every client goes back to Tawny as a retryable failure, so the player asks again a few times before showing it. This split exists because stream layout and usable URLs fail independently. Current YouTube GVS URLs can require a video-bound PO token and otherwise return 403 after an initially successful extraction. Byte ranges, codecs, languages, and sizes still come from the extractor — an itag identifies one specific transcode, so different clients hand out different URLs for the same file. Sizes are compared per itag and a mismatch keeps the extractor's URL rather than pointing ranges at the wrong bytes. Direct host execution remains a legacy fallback only when `TAWNY_YTDLP_SERVICE_URL` is absent.
+Everything playback needs comes from one extraction by the Compose-managed yt-dlp service. The sidecar checks its adjacent bgutil provider before invoking yt-dlp with it, leaving the player client to yt-dlp, and also owns the fallback used to enumerate channel Shorts. When YouTube answers with its "confirm you're not a bot" check, the sidecar asks again through `visionos`, then `tv_samsung`, then `web_embedded` (`BOT_CHECK_FALLBACK_CLIENTS`), one client per run, within the same extraction limit: in December 2026 yt-dlp's own clients met that check on about half of a server's requests, and the next client almost always played. A bot check that survives every client goes back to Tawny as a retryable failure, so the player asks again a few times before showing it. Direct host execution remains a legacy fallback only when `TAWNY_YTDLP_SERVICE_URL` is absent.
 
-Source order is direct YouTube player extraction ranked by `playback_source_priority` — adaptive track sets first, then HLS, progressive, and plain manifests. The privacy-enhanced YouTube embed is **not** an automatic fallback: when every direct source fails, the player surfaces the transport's own error with a retry action, and the embed is offered only as an explicit user choice.
+The session holds one source: yt-dlp's HLS master playlist whenever the extraction has one, and its DASH formats only when it has none (`tv_samsung` answers with DASH files alone). Measured 2026-12-19 from a home address YouTube had flagged, a client that got past the bot check served its HLS whole while its DASH files answered 403 from the start or part way through, and DASH also costs every file's byte ranges probed before the first frame (17 s for one 4K video). HLS gives up choosing a dub (the proxy keeps the original audio) and exporting a download as one MP4. Before handing HLS out, the server fetches one segment: a refused one (`web_embedded`'s often are, while its playlists still load) is extracted once more, since which clients meet the bot check changes from run to run. A DASH source gets the same treatment from its tail check. The rustypipe player extraction that once ran beside yt-dlp, for byte ranges and its own manifests, failed on most videos by then and is gone. The privacy-enhanced YouTube embed is **not** an automatic fallback: when every direct source fails, the player surfaces the transport's own error with a retry action, and the embed is offered only as an explicit user choice.
 
 The player is mounted in the shared application shell, expands above video details, and switches to a floating mini player on other routes without replacing the media element. Non-embed sources and every adaptive track are registered as short-lived same-origin proxy targets. The proxy forwards byte ranges and configured request headers, streams response bodies, bounds connect and per-chunk read time so a wedged upstream surfaces as an error instead of an indefinite stall, and rewrites HLS playlists plus DASH `BaseURL` elements so child requests stay same-origin. Expired proxy registrations are pruned as new sessions are created.
 
@@ -24,9 +24,7 @@ The client generates an in-memory DASH manifest for extracted representation set
 
 The pinned Shaka Player package supplies the cross-platform DASH/HLS Media Source transport. Dioxus packages its compiled browser runtime as a local app asset; playback never depends on a third-party CDN.
 
-Playback is resolved server-side from direct YouTube extraction, which preserves every indexed audio/video representation including codec, bitrate, duration, quality, and DASH initialization/index byte ranges.
-
-Stream URLs come from the Compose-managed yt-dlp service and are matched to the extractor's streams by itag. The sidecar owns yt-dlp, its bgutil plugin, and the Node runtime used for YouTube JavaScript challenges; it requests video-bound GVS PO tokens from the adjacent provider. Raw media URLs are replaced with short-lived same-origin proxy URLs before reaching the client. The player turns the representation set into a local DASH manifest and uses its packaged adaptive engine for automatic quality selection, buffering, seeking, retry recovery, DASH, and HLS. A fatal media request snapshots the current timestamp and renews the active playback session first, then tries protocol fallbacks, without replaying from zero.
+Playback is resolved server-side by the yt-dlp sidecar. The sidecar owns yt-dlp, its bgutil plugin, and the Node runtime used for YouTube JavaScript challenges; it requests video-bound GVS PO tokens from the adjacent provider. Raw media URLs are replaced with short-lived same-origin proxy URLs before reaching the client. The player turns the representation set into a local DASH manifest and uses its packaged adaptive engine for automatic quality selection, buffering, seeking, retry recovery, DASH, and HLS. A fatal media request snapshots the current timestamp and renews the active playback session first, then tries protocol fallbacks, without replaying from zero.
 
 ### PO-token provider setup
 
@@ -67,8 +65,9 @@ picked the way the player would play them on that device: its preferred
 codec family first, as Shaka narrows what it streams (so a phone keeps AVC,
 which stops at 1080p, rather than a 4K VP9 file it would never stream),
 then the highest quality at or under the one asked for, with the original
-audio rather than a dub. A video yt-dlp only offers as HLS is stored from the HLS
-master instead; a live stream cannot be downloaded.
+audio rather than a dub. A session that is HLS, as most are since the server
+prefers it, is stored from the HLS master instead; a live stream cannot be
+downloaded.
 
 Playing goes through Shaka too. `resolve_session` asks the page for a kept
 copy before anything else and, when there is one, returns a session whose
@@ -116,7 +115,8 @@ browsers and mediabunny read, seeking included.
 
 Only MP4 tracks are exported: the phone keeps AVC and AAC, which is what
 Android downloads are. A desktop or browser download kept as VP9 and Opus is
-WebM, and exporting one says so. An HLS-only download is not exported either.
+WebM, and exporting one says so. A download stored from HLS is not exported either, which since the server
+prefers HLS is most of them.
 
 A page cannot write a file on Android, and a video is too big to cross the
 WebView bridge as a string. So `src/video_export.rs` opens the file in

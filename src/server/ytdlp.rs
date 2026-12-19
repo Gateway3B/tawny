@@ -444,6 +444,42 @@ impl AppServerState {
             .all(|available| available)
     }
 
+    /// Whether YouTube serves an HLS source's media, judged by one segment.
+    ///
+    /// The manifest of a refused source still loads, so the player shows a
+    /// first frame at best and then spins. Measured 2026-12-19 from a home
+    /// address YouTube had flagged: every `web_embedded` playlist loaded while
+    /// its segments answered 403, while another client's HLS played whole.
+    /// Only a refusal counts: a slow or unreachable answer is no proof either
+    /// way, and this sits in front of the first frame.
+    pub(crate) async fn hls_is_playable(&self, source: &PlaybackSource) -> bool {
+        let check = async {
+            let text = |url: reqwest::Url| async move {
+                let response = self.media_http.get(url).send().await.ok()?;
+                response
+                    .status()
+                    .is_success()
+                    .then_some(response.text().await.ok()?)
+            };
+            let master = reqwest::Url::parse(&source.url).ok()?;
+            let variant = first_playlist_uri(&text(master.clone()).await?, &master)?;
+            let segment = first_playlist_uri(&text(variant.clone()).await?, &variant)?;
+            let response = self
+                .media_http
+                .get(segment)
+                .header(reqwest::header::RANGE, "bytes=0-1023")
+                .send()
+                .await
+                .ok()?;
+            Some(response.status() != reqwest::StatusCode::FORBIDDEN)
+        };
+        tokio::time::timeout(Duration::from_secs(6), check)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(true)
+    }
+
     /// A channel's Shorts, listed by yt-dlp.
     ///
     /// rustypipe 0.11.4 cannot read the Shorts tab at all: verified 2026-08-13
@@ -517,12 +553,6 @@ impl AppServerState {
     /// bgutil HTTP provider with the mweb client so those URLs remain valid for
     /// the full media object. Without a provider we keep yt-dlp's own default
     /// client selection as a best-effort fallback.
-    ///
-    /// Only the URL is taken. The byte ranges, codecs, and sizes still come
-    /// from rustypipe, which is sound because an itag identifies one specific
-    /// transcode: the two clients hand out different URLs for the same file.
-    /// `filesize` is compared per itag so a mismatch is skipped rather than
-    /// producing a manifest whose ranges point into the wrong bytes.
     /// Every format yt-dlp can see, which is the whole basis of playback now.
     pub(crate) async fn ytdlp_service_formats(
         &self,
@@ -654,17 +684,6 @@ impl AppServerState {
                 )
                 .detail(error.to_string())
             })
-    }
-
-    /// The itag-to-URL view the extractor-layout path still needs.
-    pub(crate) fn ytdlp_url_map(formats: &[YtdlpFormat]) -> HashMap<u32, (String, Option<u64>)> {
-        formats
-            .iter()
-            .filter_map(|format| {
-                let url = format.url.clone().filter(|url| !url.is_empty())?;
-                Some((format.itag()?, (url, format.filesize)))
-            })
-            .collect()
     }
 }
 
@@ -933,18 +952,13 @@ pub(crate) fn classify_ytdlp_error(stderr: &str) -> PlaybackFailure {
     failure.detail(reason)
 }
 
-/// Build the adaptive source entirely from yt-dlp.
-///
-/// This is the split: yt-dlp owns extraction, because its URLs are not subject
-/// to the gate that kills the other client's after a few MiB, and the byte
-/// ranges it does not report are derived from the containers directly. The
-/// other extractor keeps metadata, search, channels and comments, where it is
-/// faster and needs no subprocess.
+/// Build the adaptive source from yt-dlp's DASH formats, for an extraction
+/// with no HLS. The byte ranges yt-dlp does not report are derived from the
+/// containers directly.
 pub(crate) async fn ytdlp_playback_source(
     client: &reqwest::Client,
     video_id: &str,
     formats: &[YtdlpFormat],
-    known_ranges: &HashMap<(u32, u64), SegmentRanges>,
 ) -> Option<PlaybackSource> {
     let candidates = formats
         .iter()
@@ -969,29 +983,11 @@ pub(crate) async fn ytdlp_playback_source(
     //
     // Boxed so the stream's type does not carry the closure: unboxed, it is
     // not general enough to cross the `tokio::spawn` the resolve runs in.
-    // What the other extractor already told us about the same file needs no
-    // probe; see `unambiguous_segment_ranges`. The pair has to be unique on
-    // this side too, or it could be any of the languages sharing it.
-    let mut pairs = HashMap::<(u32, u64), usize>::new();
-    for (format, itag, _, _) in &candidates {
-        if let Some(size) = format.filesize {
-            *pairs.entry((*itag, size)).or_default() += 1;
-        }
-    }
-    let known = |format: &YtdlpFormat, itag: u32| {
-        let pair = (itag, format.filesize?);
-        (pairs.get(&pair) == Some(&1))
-            .then(|| known_ranges.get(&pair).copied())
-            .flatten()
-    };
 
     use futures_util::StreamExt;
     let probes = candidates
         .iter()
         .map(|(format, itag, _, url)| {
-            if let Some(ranges) = known(format, *itag) {
-                return futures_util::future::ready(Some(ranges)).boxed();
-            }
             // Without an exact size the file cannot be told apart from its
             // siblings, so it is probed every time rather than cached.
             let key = format.filesize.map(|size| SegmentRangeKey {
@@ -1071,15 +1067,10 @@ pub(crate) async fn ytdlp_playback_source(
     })
 }
 
-/// The HLS master playlist yt-dlp found, as a source of its own.
-///
-/// Some extractions come back with no DASH formats at all, only the m3u8
-/// ladder (the Safari web client's). Its itags (229-234, 269-270, 602-625)
-/// match nothing the other extractor lists, so without this the resolve fell
-/// through to that extractor's gated URLs: playback started, then stalled on a
-/// 403 at about 1:09. The HLS segments are not gated - a 1080p variant of a
-/// 40-minute video was fetched at its middle and end with no 403 on
-/// 2026-09-24 - so this is the one to play when the DASH ladder is missing.
+/// The HLS master playlist yt-dlp found, the source played whenever there is
+/// one (see `resolve_playback`). Its segments are not gated the way DASH
+/// files are: a 1080p variant of a 40-minute video was fetched at its middle
+/// and end with no 403 on 2026-09-24.
 pub(crate) fn ytdlp_hls_source(formats: &[YtdlpFormat]) -> Option<PlaybackSource> {
     let manifest = formats
         .iter()
@@ -1100,6 +1091,42 @@ pub(crate) fn ytdlp_hls_source(formats: &[YtdlpFormat]) -> Option<PlaybackSource
         request_headers: Vec::new(),
         tracks: Vec::new(),
     })
+}
+
+/// The first URI an HLS playlist lists - a master's first variant, a media
+/// playlist's first segment - resolved against the playlist's own URL.
+pub(crate) fn first_playlist_uri(playlist: &str, base: &reqwest::Url) -> Option<reqwest::Url> {
+    let line = playlist
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))?;
+    base.join(line).ok()
+}
+
+#[cfg(test)]
+mod hls_check_tests {
+    use super::*;
+
+    #[test]
+    fn the_first_listed_uri_is_resolved_against_its_playlist() {
+        let base = reqwest::Url::parse("https://example.com/api/manifest/hls_variant/x/index.m3u8")
+            .expect("base");
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n\nhttps://a.example/v1.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nhttps://a.example/v2.m3u8\n";
+        assert_eq!(
+            first_playlist_uri(master, &base)
+                .map(String::from)
+                .as_deref(),
+            Some("https://a.example/v1.m3u8")
+        );
+        let media = "#EXTM3U\n#EXTINF:5.0,\nseg/0.ts\n#EXTINF:5.0,\nseg/1.ts\n";
+        assert_eq!(
+            first_playlist_uri(media, &base)
+                .map(String::from)
+                .as_deref(),
+            Some("https://example.com/api/manifest/hls_variant/x/seg/0.ts")
+        );
+        assert!(first_playlist_uri("#EXTM3U\n#EXT-X-ENDLIST\n", &base).is_none());
+    }
 }
 
 #[cfg(test)]
