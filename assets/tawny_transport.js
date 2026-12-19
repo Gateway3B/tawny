@@ -292,6 +292,7 @@
     rememberPosition(video, runtime.options || {});
     runtimes.delete(video);
     runtime.cancelled = true;
+    runtime.stallWatch?.abort();
     if (runtime.errorHandler) {
       video.removeEventListener("error", runtime.errorHandler, true);
     }
@@ -491,6 +492,7 @@
     }
     await player.load(uri, startTime > 0 ? startTime : null, mime);
     if (runtime.cancelled) throw new Error("Playback changed");
+    if (!audioOnly) startAutoQuality(video, runtime, options?.autoHeight);
     player.addEventListener("variantchanged", () => {
       if (!runtime.cancelled) emit(video, "tawnyqualitychange", qualityState(video));
     });
@@ -689,10 +691,14 @@
     // had picked another, the reload chose again from scratch and could land
     // on any dub, mid-video, with no switcher if the new source had one track.
     const playing = playingAudioLanguage(video, options.videoId);
+    // Likewise the picture auto quality stepped down to: a reload is often
+    // the stall's own doing, and starting back at the top would repeat it.
+    const steppedTo = steppedAutoHeight(video, options.videoId);
     const recoveryOptions = {
       ...options,
       startTime: resumeTime,
       ...(playing ? { preferredAudioLanguage: playing } : {}),
+      ...(steppedTo ? { autoHeight: steppedTo } : {}),
     };
     // The element is rendered with `autoplay`, which starts it on its own as
     // soon as a new source has enough data, play() or not.
@@ -996,6 +1002,10 @@
       return false;
     }
     runtime.player.selectAudioLanguage(language);
+    // Choosing a language picks a variant again; keep the picture as it was.
+    const height = runtime.manualQuality ?? runtime.autoHeight;
+    const variant = height ? pickVariant(runtime, height) : null;
+    if (variant) runtime.player.selectVariantTrack(variant, false);
     emit(video, "tawnyaudiotrackchange", audioTrackState(video));
     // Selecting a language rebuilds the variant list, so the quality chip has
     // to be told as well or it keeps advertising the old one.
@@ -1009,21 +1019,33 @@
     const requested = Number(height);
     if (height === null || !Number.isFinite(requested)) {
       runtime.manualQuality = null;
-      runtime.player.configure({ abr: { enabled: true } });
+      startAutoQuality(video, runtime);
       emit(video, "tawnyqualitychange", qualityState(video));
       return true;
     }
-    const resolution = (track) =>
-      track.width && track.height ? Math.min(track.width, track.height) : track.height;
+    const selected = pickVariant(runtime, requested);
+    if (!selected) return false;
+    runtime.manualQuality = requested;
+    runtime.player.configure({ abr: { enabled: false } });
+    runtime.player.selectVariantTrack(selected, true, 2);
+    emit(video, "tawnyqualitychange", qualityState(video));
+    return true;
+  }
+
+  const pictureHeight = (track) =>
+    track.width && track.height ? Math.min(track.width, track.height) : track.height;
+
+  /// The variant to play at `height`, or null when there is none.
+  function pickVariant(runtime, height) {
     const variants = runtime.player
       .getVariantTracks()
       .filter(
         (track) =>
-          resolution(track) === requested &&
+          pictureHeight(track) === height &&
           track.allowedByApplication !== false &&
           track.allowedByKeySystem !== false,
       );
-    if (!variants.length) return false;
+    if (!variants.length) return null;
     const active = runtime.player.getVariantTracks().find((track) => track.active);
     const sameLanguage = active
       ? variants.filter((track) => track.language === active.language)
@@ -1035,12 +1057,151 @@
       ? languageCandidates.filter((track) => track.audioId === active.audioId)
       : [];
     const candidates = sameAudio.length ? sameAudio : languageCandidates;
-    const selected = candidates.sort((left, right) => right.bandwidth - left.bandwidth)[0];
-    runtime.manualQuality = requested;
-    runtime.player.configure({ abr: { enabled: false } });
-    runtime.player.selectVariantTrack(selected, true, 2);
+    return candidates.sort((left, right) => right.bandwidth - left.bandwidth)[0];
+  }
+
+  // Shaka's ABR judges the connection by how fast segments arrive, and
+  // googlevideo paces a stream at a little over its own bitrate. So a video
+  // that started low measured just enough for where it was and never climbed,
+  // while 1080p chosen by hand played fine. Auto quality is therefore ours for
+  // a video on demand: the best picture up to the screen's, at least 1080p,
+  // stepping down a rung only when playback actually stalls. Live streams keep
+  // Shaka's ABR, whose short segments and edge it is built for.
+  const AUTO_MIN_CEILING = 1080;
+  const AUTO_MAX_CEILING = 2160;
+  /// How long a first picture may take to load before a wait counts as a
+  /// stall, and how long after a seek or a switch.
+  const STALL_START_GRACE_MS = 6000;
+  const STALL_GRACE_MS = 3000;
+  const STALL_POLL_MS = 500;
+  /// A single stall this long steps down; so do two shorter ones this close.
+  const STALL_STEP_MS = 1500;
+  const STALL_REPEAT_WINDOW_MS = 30000;
+
+  /// The tallest picture auto quality starts at: the screen's own, in device
+  /// pixels, between 1080p and 4K.
+  function autoCeiling(screenInfo = window.screen, ratio = window.devicePixelRatio) {
+    const short = Math.min(screenInfo?.width || 0, screenInfo?.height || 0) * (ratio || 1);
+    return Math.max(AUTO_MIN_CEILING, Math.min(AUTO_MAX_CEILING, Math.round(short)));
+  }
+
+  /// The height to start at: the tallest at or under `ceiling`, or the
+  /// shortest when every picture is taller.
+  function startingHeight(heights, ceiling) {
+    const sorted = [...heights].sort((left, right) => right - left);
+    return sorted.find((height) => height <= ceiling) ?? sorted.at(-1) ?? null;
+  }
+
+  /// The next height down from `current`, or null at the bottom.
+  function lowerHeight(heights, current) {
+    return (
+      [...heights].sort((left, right) => right - left).find((height) => height < current) ?? null
+    );
+  }
+
+  function availableHeights(runtime) {
+    return Array.from(
+      new Set(
+        runtime.player
+          .getVariantTracks()
+          .filter(
+            (track) =>
+              track.height &&
+              track.allowedByApplication !== false &&
+              track.allowedByKeySystem !== false,
+          )
+          .map(pictureHeight),
+      ),
+    );
+  }
+
+  /// The height auto quality stepped down to for this video, to carry into a
+  /// reload. Null when it never stepped down.
+  function steppedAutoHeight(video, videoId) {
+    const runtime = runtimes.get(video);
+    if (!videoId || !runtime?.stepped || runtime.options?.videoId !== videoId) return null;
+    return runtime.manualQuality == null ? runtime.autoHeight : null;
+  }
+
+  function startAutoQuality(video, runtime, carried) {
+    const player = runtime.player;
+    if (typeof player.isLive === "function" && player.isLive()) {
+      runtime.autoHeight = null;
+      player.configure({ abr: { enabled: true } });
+      return;
+    }
+    const heights = availableHeights(runtime);
+    const height =
+      carried && heights.includes(carried) ? carried : startingHeight(heights, autoCeiling());
+    const variant = height ? pickVariant(runtime, height) : null;
+    if (!variant) {
+      player.configure({ abr: { enabled: true } });
+      return;
+    }
+    runtime.autoHeight = height;
+    runtime.stepped = Boolean(carried && carried === height);
+    player.configure({ abr: { enabled: false } });
+    if (!variant.active) player.selectVariantTrack(variant, true, 0);
+    watchStalls(video, runtime);
+  }
+
+  function stepDown(video, runtime) {
+    if (runtime.cancelled || runtime.manualQuality != null || !runtime.autoHeight) return false;
+    const next = lowerHeight(availableHeights(runtime), runtime.autoHeight);
+    const variant = next ? pickVariant(runtime, next) : null;
+    if (!variant) return false;
+    recordTransportEvent({ phase: "quality-down", from: runtime.autoHeight, to: next });
+    runtime.autoHeight = next;
+    runtime.stepped = true;
+    // Clear what is buffered ahead: it is the picture that could not keep up.
+    runtime.player.selectVariantTrack(variant, true, 0);
     emit(video, "tawnyqualitychange", qualityState(video));
     return true;
+  }
+
+  // Polled rather than driven by `waiting`: a stall that begins during the
+  // grace (the first picture still loading) fires no second event once the
+  // grace is over, and would have been waited out forever.
+  function watchStalls(video, runtime) {
+    if (runtime.stallWatch) return;
+    const watch = new AbortController();
+    runtime.stallWatch = watch;
+    const signal = watch.signal;
+    let quietUntil = Date.now() + STALL_START_GRACE_MS;
+    let stalledSince = 0;
+    const recent = [];
+    const settle = () => {
+      quietUntil = Date.now() + STALL_GRACE_MS;
+      stalledSince = 0;
+    };
+    video.addEventListener("seeking", settle, { signal });
+    const check = () => {
+      if (runtime.cancelled || runtime.manualQuality != null || !runtime.autoHeight) return;
+      const now = Date.now();
+      const stuck =
+        !video.paused &&
+        !video.ended &&
+        !video.seeking &&
+        video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA &&
+        now >= quietUntil;
+      if (stuck) {
+        stalledSince ||= now;
+        if (now - stalledSince < STALL_STEP_MS) return;
+      } else {
+        // A stall that ended: two of them close together also step down.
+        if (stalledSince) {
+          while (recent.length && now - recent[0] > STALL_REPEAT_WINDOW_MS) recent.shift();
+          recent.push(now);
+          stalledSince = 0;
+        }
+        if (recent.length < 2) return;
+      }
+      recent.length = 0;
+      if (stepDown(video, runtime)) settle();
+      else stalledSince = 0;
+    };
+    const timer = setInterval(check, STALL_POLL_MS);
+    signal.addEventListener("abort", () => clearInterval(timer), { once: true });
   }
 
   if (window.shaka) window.shaka.polyfill.installAll();
@@ -1059,6 +1220,9 @@
     nativeSessionRefresher,
     playbackServerBase,
     qualityState,
+    autoCeiling,
+    startingHeight,
+    lowerHeight,
     restoresRefresh,
     audioTrackState,
     setAudioTrack,

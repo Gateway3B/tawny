@@ -68,6 +68,15 @@ function harness(fetch, userAgent = "") {
     },
   });
   const players = [];
+  // A clock the tests move, and the intervals the transport starts, so a
+  // test can run its stall check at a moment of its choosing.
+  const clock = { now: 1_000_000 };
+  const intervals = [];
+  class FakeDate extends Date {
+    static now() {
+      return clock.now;
+    }
+  }
   // Lets a test act while a Shaka load is still in flight.
   const hooks = { load: null };
   const manifests = new Map();
@@ -114,6 +123,7 @@ function harness(fetch, userAgent = "") {
     fetch,
     Blob,
     AbortSignal,
+    AbortController,
     URL: {
       createObjectURL(blob) {
         const uri = `blob:${manifests.size}`;
@@ -134,6 +144,14 @@ function harness(fetch, userAgent = "") {
         this.detail = detail;
       }
     },
+    clearTimeout() {},
+    setInterval(callback) {
+      intervals.push(callback);
+      return intervals.length;
+    },
+    clearInterval() {},
+    Date: FakeDate,
+    HTMLMediaElement: { HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3 },
     setTimeout(resolve, delay) {
       delays.push(delay);
       resolve();
@@ -148,7 +166,19 @@ function harness(fetch, userAgent = "") {
   const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise(setImmediate);
   };
-  return { document, video, players, hooks, delays, transport, fail, visible, settle };
+  return {
+    document,
+    video,
+    players,
+    hooks,
+    delays,
+    transport,
+    fail,
+    visible,
+    settle,
+    clock,
+    intervals,
+  };
 }
 
 test("live HLS prefers the HD audio ladder before loading on every platform", async () => {
@@ -213,15 +243,18 @@ test("quality switching retains audio identity and language before considering b
   assert.equal(h.transport.qualityState(h.video).selectedHeight, 1080);
   assert.equal(h.transport.setQuality(h.video, 2160), false);
   assert.equal(player.selections.length, 1);
+  // Auto is the player's own pick, not Shaka's ABR: the best picture up to
+  // the screen's, here 1080p, keeping the audio that was playing.
   assert.equal(h.transport.setQuality(h.video, null), true);
-  assert.equal(player.configuration.abr.enabled, true);
+  assert.equal(player.configuration.abr.enabled, false);
+  assert.equal(player.selections.at(-1)[0], preferred);
   assert.equal(h.transport.qualityState(h.video).auto, true);
 
   // The low-only HE-AAC track still has a path to HD when no variant there
   // carries its audio id, while retaining the selected language.
   active.audioId = 3;
   assert.equal(h.transport.setQuality(h.video, 1080), true);
-  assert.equal(player.selections[1][0].id, 3);
+  assert.equal(player.selections.at(-1)[0].id, 3);
   await h.transport.detach(h.video);
 });
 
@@ -533,5 +566,90 @@ test("a new video starts from the settings' language, not the last video's", asy
     preferredAudioLanguage: "en",
   });
   assert.equal(h.players.at(-1).configurationAtLoad.preferredAudioLanguage, "en");
+  await h.transport.detach(h.video);
+});
+
+test("auto quality starts at the best picture up to the screen's, not where ABR guessed", async () => {
+  const h = harness();
+  h.hooks.load = () => {
+    h.players.at(-1).variants = [
+      {
+        id: 1,
+        width: 640,
+        height: 360,
+        audioId: 1,
+        language: "en",
+        bandwidth: 500_000,
+        active: true,
+      },
+      { id: 2, width: 1920, height: 1080, audioId: 1, language: "en", bandwidth: 4_000_000 },
+      { id: 3, width: 3840, height: 2160, audioId: 1, language: "en", bandwidth: 16_000_000 },
+    ];
+  };
+  await h.transport.attach(h.video, session(), { videoId: "video" });
+  const player = h.players[0];
+  assert.equal(player.selections[0][0].id, 2);
+  assert.equal(player.configuration.abr.enabled, false);
+  const state = h.transport.qualityState(h.video);
+  assert.equal(state.auto, true);
+  await h.transport.detach(h.video);
+});
+
+test("auto quality's heights: start under the ceiling, step down one rung at a time", () => {
+  const { transport } = harness();
+  const heights = [2160, 1440, 1080, 720, 480];
+  assert.equal(transport.startingHeight(heights, 1080), 1080);
+  assert.equal(transport.startingHeight([2160, 1440], 1080), 1440);
+  assert.equal(transport.startingHeight([], 1080), null);
+  assert.equal(transport.lowerHeight(heights, 1080), 720);
+  assert.equal(transport.lowerHeight(heights, 480), null);
+  // A phone's 1080-wide screen, a 1440p monitor, and a small window all start
+  // at 1080p or better; nothing starts past 4K.
+  assert.equal(transport.autoCeiling({ width: 412, height: 915 }, 2.625), 1082);
+  assert.equal(transport.autoCeiling({ width: 2560, height: 1440 }, 1), 1440);
+  assert.equal(transport.autoCeiling({ width: 800, height: 600 }, 1), 1080);
+  assert.equal(transport.autoCeiling({ width: 3840, height: 2160 }, 2), 2160);
+});
+
+test("auto quality steps down a rung when playback stalls, and not during the first load", async () => {
+  const h = harness();
+  const variants = [
+    { id: 1, width: 1920, height: 1080, audioId: 1, language: "en", bandwidth: 4_000_000 },
+    { id: 2, width: 1280, height: 720, audioId: 1, language: "en", bandwidth: 2_000_000 },
+  ];
+  h.hooks.load = () => {
+    h.players.at(-1).variants = variants;
+  };
+  await h.transport.attach(h.video, session(), { videoId: "video" });
+  const player = h.players[0];
+  assert.equal(player.selections.at(-1)[0].id, 1);
+  const tick = () => {
+    for (const check of h.intervals) check();
+  };
+  // Stuck, but still within the first load's grace: left alone.
+  h.video.paused = false;
+  h.video.seeking = false;
+  h.video.readyState = 1;
+  h.clock.now += 2_000;
+  tick();
+  h.clock.now += 2_000;
+  tick();
+  assert.equal(player.selections.length, 1);
+  // Past it, and stuck long enough: down to 720p, clearing the buffer.
+  h.clock.now += 3_000;
+  tick();
+  h.clock.now += 2_000;
+  tick();
+  assert.equal(player.selections.length, 2);
+  assert.equal(player.selections[1][0].id, 2);
+  assert.equal(player.selections[1][1], true);
+  assert.ok(h.transport.events.some((event) => event.phase === "quality-down" && event.to === 720));
+  // A choice by hand is never second-guessed.
+  h.transport.setQuality(h.video, 1080);
+  h.clock.now += 20_000;
+  tick();
+  h.clock.now += 5_000;
+  tick();
+  assert.equal(player.selections.at(-1)[0].id, 1);
   await h.transport.detach(h.video);
 });
