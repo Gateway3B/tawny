@@ -122,8 +122,19 @@ function android() {
     const variable = target.toUpperCase().replaceAll("-", "_");
     const underscored = target.replaceAll("-", "_");
     const sysroot = `--sysroot=${join(bin, "..", "sysroot").replaceAll("\\", "/")}`;
+    // On Windows the NDK's per-target clang is a .cmd wrapper, and cmd.exe
+    // cannot parse the quoted `--version-script` argument newer rustc passes
+    // when it links a cdylib ("... was unexpected at this time"): a fresh
+    // build failed on crc-fast, which a warm target/ had linked long before.
+    // Linking with clang itself and naming the target does what the wrapper
+    // does. Through RUSTFLAGS, so a dependency's own cdylib gets it too.
+    const windows = process.platform === "win32";
+    const linker = windows ? join(bin, "clang.exe") : clang;
     const out = build(target, ELF_SHARED, {
-      [`CARGO_TARGET_${variable}_LINKER`]: clang,
+      [`CARGO_TARGET_${variable}_LINKER`]: linker,
+      ...(windows
+        ? { [`CARGO_TARGET_${variable}_RUSTFLAGS`]: `-C link-arg=--target=${target}24` }
+        : {}),
       [`CC_${underscored}`]: clang,
       [`CXX_${underscored}`]: join(bin, `${target}24-clang++${script}`),
       [`AR_${underscored}`]: join(bin, `llvm-ar${process.platform === "win32" ? ".exe" : ""}`),
