@@ -589,6 +589,9 @@ test("auto quality starts at the best picture up to the screen's, not where ABR 
   await h.transport.attach(h.video, session(), { videoId: "video" });
   const player = h.players[0];
   assert.equal(player.selections[0][0].id, 2);
+  // Not clearing the buffer: right after a load with a start time, that left
+  // HLS stuck at 0 with nothing buffered.
+  assert.equal(player.selections[0][1], false);
   assert.equal(player.configuration.abr.enabled, false);
   const state = h.transport.qualityState(h.video);
   assert.equal(state.auto, true);

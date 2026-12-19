@@ -1141,7 +1141,11 @@
     runtime.autoHeight = height;
     runtime.stepped = Boolean(carried && carried === height);
     player.configure({ abr: { enabled: false } });
-    if (!variant.active) player.selectVariantTrack(variant, true, 0);
+    // Never clear the buffer here. Right after `load` with a start time, an
+    // HLS stream has not made its first seek yet, and clearing then left the
+    // playhead at 0 with nothing buffered: a spinner until the viewer seeked.
+    // Nothing worth keeping is buffered yet anyway.
+    if (!variant.active) player.selectVariantTrack(variant, false);
     watchStalls(video, runtime);
   }
 
