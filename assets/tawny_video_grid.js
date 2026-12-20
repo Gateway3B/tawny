@@ -3,12 +3,27 @@
   if (window[key]) return;
   window[key] = true;
 
+  // Only changes the reader made animate: a card they removed, and the cards
+  // their undo put back. Every other change to a list holds still - new
+  // uploads on top, a refetch reshuffling pages, the next card of a playlist
+  // coming into view behind a removal - because cards sliding when the reader
+  // did nothing is the list moving under their finger.
+  //
+  // Guessing which changes were removals from the shape of the change was
+  // tried, and each guess was wrong somewhere: a playlist longer than a page
+  // swaps the removed card for the next one, which looks exactly like a
+  // refetch, so its removals did not animate at all. Now the app says so.
+  // `AppState::expect_grid_motion` names the cards about to leave or come
+  // back, and `VideoGrid` draws them into the grid, in the same render as the
+  // change itself, as `.video-grid-motion[data-revision][data-ids]`.
+
   const grids = new Map();
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const timing = { duration: 240, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+  const exitTiming = { duration: 180, easing: "cubic-bezier(0.3, 0, 1, 1)", fill: "forwards" };
   const containsCards = (node) =>
     node.nodeType === 1 &&
-    (node.matches(".video-card-frame, .video-grid") ||
+    (node.matches(".video-card-frame, .video-grid, .video-grid-motion") ||
       node.querySelector(".video-card-frame, .video-grid"));
 
   // Where each scroller sat before the change being animated. Read from scroll
@@ -36,55 +51,59 @@
         scroller.scrollTop
       : 0;
 
-  // A card's identity across re-renders: a refetch draws a moved card as a
-  // new element, in this grid or the next page's.
+  // A card's identity: its video id.
   const identity = (node) => node.dataset.scrollAnchor ?? node;
-  // Cards taken out lately, so putting one back (undo) still animates.
-  const removedAt = new Map();
-  const RESTORE_WINDOW = 15000;
 
-  // Only removals (and their undo) are animated. A video the feed had not
-  // shown before arriving ahead of ones it had - new uploads on top - pushes
-  // every card after it a place along, across every page's grid, and there
-  // scroll memory holds the view still instead. Sliding all of them a column
-  // across while the page underneath was corrected made the feed jump. New
-  // cards after every known one (the next page) move nothing.
-  //
-  // A refetch is not a removal either. The feed's pages are separate reads
-  // that land one at a time, so a page that lands before the one below it has
-  // pushed its last cards nowhere for a moment, and pulls in cards the page
-  // above still shows. Read as removals, those slid every card after them, a
-  // whole screen at a time far down the feed, while scroll memory was holding
-  // the view still. A removal shrinks the list and an undo grows it back; a
-  // reshuffle moves as many cards out as in.
-  function holdStill(grids) {
+  // Requests already animated, and when each was first seen. A request is
+  // good for a few seconds: a download's card leaves once the device has
+  // deleted it, a moment after the tap, but a request left on the page must
+  // not animate some unrelated change much later.
+  const used = new Set();
+  const firstSeen = new Map();
+  const REQUEST_WINDOW = 4000;
+  function request(grid) {
+    const marker = grid.querySelector(":scope > .video-grid-motion");
+    const revision = marker?.dataset.revision;
+    if (!revision || revision === "0" || used.has(revision)) return null;
     const now = Date.now();
-    for (const [key, time] of removedAt) if (now - time > RESTORE_WINDOW) removedAt.delete(key);
-    const known = new Set();
-    for (const [, state] of grids) for (const node of state.cards.keys()) known.add(identity(node));
-    const present = [...document.querySelectorAll(".video-grid > .video-card-frame")];
-    const presentKeys = new Set(present.map(identity));
-    let left = 0;
-    for (const key of known) {
-      if (presentKeys.has(key)) continue;
-      left += 1;
-      removedAt.set(key, now);
-    }
-    let came = 0;
-    for (const key of presentKeys) if (!known.has(key)) came += 1;
-    if (left === came) return true;
-    let fresh = false;
-    for (const node of present) {
-      const key = identity(node);
-      if (!known.has(key) && !removedAt.has(key)) fresh = true;
-      else if (known.has(key) && fresh) return true;
-    }
-    return false;
+    if (!firstSeen.has(revision)) firstSeen.set(revision, now);
+    if (now - firstSeen.get(revision) > REQUEST_WINDOW) return null;
+    const ids = new Set((marker.dataset.ids ?? "").split(" ").filter(Boolean));
+    return ids.size ? { revision, ids } : null;
+  }
+
+  // The removed card fades where it was, over the cards closing the gap.
+  function fadeOut(grid, node, was, shift) {
+    const ghost = node.cloneNode(true);
+    ghost.classList.remove("video-card-frame");
+    ghost.classList.add("video-card-ghost");
+    ghost.removeAttribute("data-scroll-anchor");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, {
+      position: "absolute",
+      left: `${was.x}px`,
+      top: `${was.y + shift}px`,
+      width: `${was.width}px`,
+      height: `${was.height}px`,
+      margin: "0",
+      pointerEvents: "none",
+      zIndex: "0",
+    });
+    grid.append(ghost);
+    const animation = ghost.animate(
+      [
+        { opacity: 1, transform: "scale(1)" },
+        { opacity: 0, transform: "scale(0.94)" },
+      ],
+      exitTiming,
+    );
+    const done = () => ghost.remove();
+    animation.addEventListener("finish", done);
+    animation.addEventListener("cancel", done);
   }
 
   function measure(scrollBefore = new Map()) {
-    // Before forgetting grids that left: a refetch can redraw a whole page.
-    const still = holdStill(grids);
     for (const [grid] of grids) {
       if (!grid.isConnected) grids.delete(grid);
     }
@@ -99,26 +118,43 @@
       const cards = new Map(
         [...grid.children]
           .filter((node) => node.matches(".video-card-frame"))
-          .map((node) => [node, { x: node.offsetLeft, y: node.offsetTop }]),
+          .map((node) => [
+            node,
+            {
+              x: node.offsetLeft,
+              y: node.offsetTop,
+              width: node.offsetWidth,
+              height: node.offsetHeight,
+            },
+          ]),
       );
-      const changed =
-        previous &&
-        (previous.cards.size !== cards.size ||
-          [...previous.cards.keys()].some((node) => !cards.has(node)));
-      // A resize gets a fresh baseline.
+      const wanted = previous && request(grid);
+      let asked = false;
+      if (wanted) {
+        const before = new Set([...previous.cards.keys()].map(identity));
+        const after = new Set([...cards.keys()].map(identity));
+        for (const id of wanted.ids) {
+          if (before.has(id) !== after.has(id)) asked = true;
+        }
+      }
       if (
-        changed &&
-        !still &&
+        asked &&
         previous.width === grid.clientWidth &&
         !reducedMotion.matches &&
         !document.documentElement.dataset.routeTransition
       ) {
+        used.add(wanted.revision);
         // How far the grid moved on screen: the view scrolled by scroll
         // memory, or clamped by a shorter page, and anything above it.
         const before = scrollBefore.get(scroller) ?? previous.scroll;
         const shift = previous.top - before - (top - scroll);
+        for (const [node, was] of previous.cards) {
+          if (!cards.has(node) && wanted.ids.has(identity(node))) fadeOut(grid, node, was, shift);
+        }
         for (const [node, position] of cards) {
           const was = previous.cards.get(node);
+          // A card that was not there before (the one restored, or the next
+          // one coming onto the page) just appears in its place.
           if (!was) continue;
           const current = new DOMMatrixReadOnly(getComputedStyle(node).transform);
           const x = was.x - position.x + current.m41;
@@ -134,6 +170,8 @@
         if (previous.height !== height) {
           grid.animate([{ height: `${visibleHeight}px` }, { height: `${height}px` }], timing);
         }
+      } else if (wanted && asked) {
+        used.add(wanted.revision);
       }
       grids.set(grid, { cards, width: grid.clientWidth, height, top, scroll });
       if (scroller) lastScroll.set(scroller, scroll);

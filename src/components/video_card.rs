@@ -53,6 +53,7 @@ pub fn VideoGrid(
     caught_up_before: Option<String>,
 ) -> Element {
     let shorts = shorts_layout.unwrap_or(false);
+    let app_state = use_context::<AppState>();
     let empty_copy =
         empty_message.unwrap_or_else(|| "Your saved videos will appear here.".to_string());
     // A page slides in only once it has rendered, and a card is the costliest
@@ -81,16 +82,21 @@ pub fn VideoGrid(
         .as_deref()
         .and_then(|id| shown.iter().position(|video| video.id == id))
         .unwrap_or(shown.len());
-    let (newer, seen) = shown.split_at(split);
+    // One keyed list, with the marker riding on the card it goes in front of.
+    // Split into a list before the marker and one after it, a card crossing
+    // the marker was drawn again from scratch: when new uploads arrived and
+    // the marker appeared, every card on the page moved into the second list,
+    // and each thumbnail faded in again, so the whole feed flashed.
     let cards = rsx! {
-        for video in newer {
-            VideoCard { key: "{video.id}", video: video.clone(), playlist_id: playlist_id.clone(), short: shorts, removes_download }
-        }
-        if !seen.is_empty() {
-            CaughtUpMarker {}
-        }
-        for video in seen {
-            VideoCard { key: "{video.id}", video: video.clone(), playlist_id: playlist_id.clone(), short: shorts, removes_download }
+        for (index, video) in shown.iter().enumerate() {
+            GridCard {
+                key: "{video.id}",
+                marker_before: index == split && split < shown.len(),
+                video: video.clone(),
+                playlist_id: playlist_id.clone(),
+                short: shorts,
+                removes_download,
+            }
         }
     };
 
@@ -108,6 +114,12 @@ pub fn VideoGrid(
     if in_grid {
         return cards;
     }
+    // Which cards the reader just removed or put back. Only those changes
+    // animate; see `AppState::expect_grid_motion`. `display: none`, so it
+    // takes no cell in the grid.
+    let motion = app_state.grid_motion.read();
+    let motion_ids = motion.ids.join(" ");
+    let motion_revision = motion.revision;
 
     rsx! {
         // Shorts are portrait, so more of them fit across.
@@ -115,8 +127,32 @@ pub fn VideoGrid(
             class: "video-grid relative content-start",
             columns: GridColumns::Fit(if shorts { 10.0 } else { 18.0 }),
             gap: Space::Lg,
+            div {
+                class: "video-grid-motion",
+                hidden: true,
+                "data-revision": "{motion_revision}",
+                "data-ids": "{motion_ids}",
+            }
             {cards}
         }
+    }
+}
+
+/// One card of a [`VideoGrid`], and the feed's caught-up marker when it goes
+/// in front of this card.
+#[component]
+fn GridCard(
+    marker_before: bool,
+    video: Video,
+    playlist_id: Option<String>,
+    short: bool,
+    removes_download: bool,
+) -> Element {
+    rsx! {
+        if marker_before {
+            CaughtUpMarker {}
+        }
+        VideoCard { video, playlist_id, short, removes_download }
     }
 }
 
@@ -257,6 +293,7 @@ pub fn VideoCard(
             }
             Removal::Download => {
                 let id = video.id.clone();
+                app_state.expect_grid_motion([id.clone()]);
                 spawn(async move {
                     crate::downloads::remove_download(app_state, &id).await;
                     app_state.show_toast("Download removed", Color::Neutral);

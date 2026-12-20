@@ -45,6 +45,15 @@ pub enum PlaylistSave {
     AlreadyThere(String),
 }
 
+/// Cards the reader just removed or restored, as `VideoGrid` hands them to
+/// its motion script (`assets/tawny_video_grid.js`). The revision tells one
+/// request from the next with the same ids.
+#[derive(Clone, Default, PartialEq)]
+pub struct GridMotion {
+    pub revision: u64,
+    pub ids: Vec<String>,
+}
+
 /// Videos just taken out of a playlist, held for the Undo toast.
 #[derive(Clone, PartialEq)]
 pub struct PlaylistRemoval {
@@ -123,6 +132,9 @@ pub struct AppState {
     /// mounts. Until then a notice has nowhere to show and is dropped.
     pub toaster: Signal<Option<Toaster>>,
     pub undo_removal: Signal<Option<PlaylistRemoval>>,
+    /// The cards the reader just took out of a grid or put back, which the
+    /// grid's motion script animates. See [`AppState::expect_grid_motion`].
+    pub grid_motion: Signal<GridMotion>,
     last_toast: Signal<Option<ToastId>>,
     toast_revision: Signal<u64>,
     pub playlist_picker_video: Signal<Option<Video>>,
@@ -651,6 +663,20 @@ impl AppState {
         Some(PlaylistSave::Saved(playlist.name))
     }
 
+    /// Tell the grids on screen that these cards are about to leave or come
+    /// back because the reader asked: only then do the cards around them
+    /// slide. Every other change to a list, a refetch or new uploads, holds
+    /// still, so nothing moves under the reader that they did not move.
+    pub fn expect_grid_motion(mut self, ids: impl IntoIterator<Item = String>) {
+        let ids: Vec<String> = ids.into_iter().collect();
+        if ids.is_empty() {
+            return;
+        }
+        let mut motion = self.grid_motion.write();
+        motion.revision += 1;
+        motion.ids = ids;
+    }
+
     pub fn remove_from_playlist(mut self, video: &Video, playlist_id: &str) -> bool {
         let video_id = &video.id;
         let removed = self.peek_viewer(|viewer| {
@@ -664,6 +690,7 @@ impl AppState {
         self.undo_removal.set(None);
         self.toast_revision += 1;
         let revision = *self.toast_revision.peek();
+        self.expect_grid_motion([video_id.clone()]);
         self.edit_viewer(|viewer| {
             if let Some(playlist) = viewer.playlists.iter_mut().find(|p| p.id == playlist_id) {
                 playlist.video_ids.retain(|id| id != video_id);
@@ -725,6 +752,7 @@ impl AppState {
         // Lowest position first, so a run of removals lands back in its old
         // order. The server restores the same way.
         removed.entries.sort_by_key(|entry| entry.position);
+        self.expect_grid_motion(removed.entries.iter().map(|entry| entry.video_id.clone()));
         let playlist_id = &removed.playlist_id;
         self.edit_viewer(|viewer| {
             if let Some(playlist) = viewer.playlists.iter_mut().find(|p| p.id == *playlist_id) {
@@ -919,6 +947,7 @@ impl AppState {
                 .iter()
                 .map(|(_, video_id)| video_id.clone())
                 .collect::<std::collections::HashSet<_>>();
+            self.expect_grid_motion(ids.iter().cloned());
             self.edit_viewer(|viewer| {
                 if let Some(playlist) = viewer.playlists.iter_mut().find(|p| p.id == id) {
                     playlist
@@ -1964,6 +1993,7 @@ pub fn AppStateProvider(children: Element) -> Element {
         server_position: Signal::new(None),
         toaster: Signal::new(None),
         undo_removal: Signal::new(None),
+        grid_motion: Signal::new(GridMotion::default()),
         last_toast: Signal::new(None),
         toast_revision: Signal::new(0),
         playlist_picker_video: Signal::new(None),
