@@ -1082,7 +1082,8 @@
   // that started low measured just enough for where it was and never climbed,
   // while 1080p chosen by hand played fine. Auto quality is therefore ours for
   // a video on demand: the best picture up to the screen's, at least 1080p,
-  // stepping down a rung only when playback actually stalls. Live streams keep
+  // stepping down a rung only when playback actually stalls or the decoder
+  // drops pictures. Live streams keep
   // Shaka's ABR, whose short segments and edge it is built for.
   const AUTO_MIN_CEILING = 1080;
   const AUTO_MAX_CEILING = 2160;
@@ -1094,6 +1095,13 @@
   /// A single stall this long steps down; so do two shorter ones this close.
   const STALL_STEP_MS = 1500;
   const STALL_REPEAT_WINDOW_MS = 30000;
+  /// A decoder that cannot keep up never stalls: the media pipeline keeps the
+  /// audio clock and drops or delays pictures instead, so the picture lags
+  /// the sound. Over this window, dropping at least this share of frames
+  /// (of at least this many) steps down too.
+  const DROP_WINDOW_MS = 4000;
+  const DROP_SHARE = 0.1;
+  const DROP_MIN_FRAMES = 60;
 
   /// The tallest picture auto quality starts at: the screen's own, in device
   /// pixels, between 1080p and 4K.
@@ -1191,9 +1199,13 @@
     let quietUntil = Date.now() + STALL_START_GRACE_MS;
     let stalledSince = 0;
     const recent = [];
+    // `getVideoPlaybackQuality` counts since the element loaded; differences
+    // between samples give the share dropped lately.
+    const frames = [];
     const settle = () => {
       quietUntil = Date.now() + STALL_GRACE_MS;
       stalledSince = 0;
+      frames.length = 0;
     };
     video.addEventListener("seeking", settle, { signal });
     const check = () => {
@@ -1205,6 +1217,11 @@
         !video.seeking &&
         video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA &&
         now >= quietUntil;
+      if (!stuck && droppingFrames(now)) {
+        recent.length = 0;
+        if (stepDown(video, runtime)) settle();
+        return;
+      }
       if (stuck) {
         stalledSince ||= now;
         if (now - stalledSince < STALL_STEP_MS) return;
@@ -1220,6 +1237,37 @@
       recent.length = 0;
       if (stepDown(video, runtime)) settle();
       else stalledSince = 0;
+    };
+    // Only while the picture is playing on a visible page, and outside a
+    // load's, seek's or switch's grace: a hidden page and a buffer being
+    // replaced both drop frames that say nothing about the decoder.
+    const droppingFrames = (now) => {
+      const playing =
+        !video.paused &&
+        !video.ended &&
+        !video.seeking &&
+        now >= quietUntil &&
+        document.visibilityState === "visible" &&
+        typeof video.getVideoPlaybackQuality === "function";
+      if (!playing) {
+        frames.length = 0;
+        return false;
+      }
+      const quality = video.getVideoPlaybackQuality();
+      frames.push({
+        at: now,
+        total: quality.totalVideoFrames || 0,
+        dropped: quality.droppedVideoFrames || 0,
+      });
+      while (frames.length && now - frames[0].at > DROP_WINDOW_MS) frames.shift();
+      const first = frames[0];
+      const last = frames.at(-1);
+      const total = last.total - first.total;
+      const dropped = last.dropped - first.dropped;
+      if (now - first.at < DROP_WINDOW_MS - STALL_POLL_MS || total < DROP_MIN_FRAMES) return false;
+      if (dropped / total < DROP_SHARE) return false;
+      recordTransportEvent({ phase: "frames-dropped", height: runtime.autoHeight, dropped, total });
+      return true;
     };
     const timer = setInterval(check, STALL_POLL_MS);
     signal.addEventListener("abort", () => clearInterval(timer), { once: true });

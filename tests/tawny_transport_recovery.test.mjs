@@ -680,3 +680,45 @@ test("auto quality steps down a rung when playback stalls, and not during the fi
   assert.equal(player.selections.at(-1)[0].id, 1);
   await h.transport.detach(h.video);
 });
+
+test("auto quality steps down when the decoder drops frames, though nothing stalls", async () => {
+  const h = harness();
+  h.hooks.load = () => {
+    h.players.at(-1).variants = [
+      { id: 1, width: 1920, height: 1080, audioId: 1, language: "en", bandwidth: 4_000_000 },
+      { id: 2, width: 1280, height: 720, audioId: 1, language: "en", bandwidth: 2_000_000 },
+    ];
+  };
+  const quality = { totalVideoFrames: 0, droppedVideoFrames: 0 };
+  h.video.getVideoPlaybackQuality = () => ({ ...quality });
+  await h.transport.attach(h.video, session(), { videoId: "video" });
+  const player = h.players[0];
+  const selected = player.selections.length;
+  h.video.paused = false;
+  h.video.seeking = false;
+  h.video.readyState = 4;
+  // 60 frames a second, one in twenty dropped: a decoder that keeps up.
+  const play = (seconds, dropShare) => {
+    for (let i = 0; i < seconds * 2; i++) {
+      h.clock.now += 500;
+      quality.totalVideoFrames += 30;
+      quality.droppedVideoFrames += Math.round(30 * dropShare);
+      for (const check of h.intervals) check();
+    }
+  };
+  play(7, 0);
+  play(6, 0.05);
+  assert.equal(player.selections.length, selected);
+  // A page in the background drops frames that say nothing about the decoder.
+  h.document.visibilityState = "hidden";
+  play(6, 0.5);
+  assert.equal(player.selections.length, selected);
+  h.document.visibilityState = "visible";
+  // One in three dropped: down a rung, clearing what is buffered ahead.
+  play(5, 0.34);
+  assert.equal(player.selections.length, selected + 1);
+  assert.equal(player.selections.at(-1)[0].id, 2);
+  assert.equal(player.selections.at(-1)[1], true);
+  assert.ok(h.transport.events.some((event) => event.phase === "frames-dropped"));
+  await h.transport.detach(h.video);
+});
