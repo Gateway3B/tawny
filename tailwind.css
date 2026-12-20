@@ -1325,11 +1325,12 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   background: var(--g3-color-bg);
 }
 
-/* On the desktop rail layout the shell is a grid, and g3-ui places the header
-   in row 1 and the body in row 2. The sheet stands in for both, so it takes the
-   whole content column - otherwise the grid sizes it to its content and a short
-   page (an empty queue) leaves the shell showing underneath it. */
-@container g3-app-shell (min-width: 48rem) {
+/* On the desktop rail layout (g3-ui's AdaptiveNav is a rail from 64rem) the
+   shell is a grid, and g3-ui places the header in row 1 and the body in row 2.
+   The sheet stands in for both, so it takes the whole content column -
+   otherwise the grid sizes it to its content and a short page (an empty queue)
+   leaves the shell showing underneath it. */
+@container g3-app-shell (min-width: 64rem) {
   .g3-tab-layout > .auxiliary-cover {
     width: auto;
     grid-column: 2;
@@ -1381,7 +1382,7 @@ html.tawny-comments-open .g3-app-shell .g3-tab-layout.tawny-shell-cover {
   pointer-events: none;
 }
 
-@container g3-app-shell (min-width: 48rem) {
+@container g3-app-shell (min-width: 64rem) {
   /* The rail is permanent chrome, so it stays put while the column beside it
      scrolls - and must not be stretched to the height of a long page first.
      Carries the shell class as well, to outrank g3-ui's own placement rule. */
@@ -1395,10 +1396,11 @@ html.tawny-comments-open .g3-app-shell .g3-tab-layout.tawny-shell-cover {
 
 /* -- Sheet routes: compact chrome only -- */
 
-/* On compact layouts a cover route is a full-screen sheet, so the bottom tab
-   bar steps aside and must not leave a reserved strip behind it. The desktop
-   rail is permanent chrome and stays put. */
-@container g3-app-shell (width < 48rem) {
+/* Wherever the navigation is a bottom bar (below 64rem: phones and tablets
+   held upright) a cover route is a full-screen sheet, so the bar steps aside
+   and must not leave a reserved strip behind it. The desktop rail is permanent
+   chrome and stays put. */
+@container g3-app-shell (width < 64rem) {
   .tawny-shell-cover > .g3-nav {
     display: none;
   }
@@ -1887,7 +1889,8 @@ html[data-android-pip="true"] .persistent-player-stage iframe {
   }
 }
 
-@container g3-app-shell (width < 48rem) {
+/* The bottom-bar layout: below 64rem, where g3-ui's AdaptiveNav is a bar. */
+@container g3-app-shell (width < 64rem) {
   .tawny-shell > .g3-header,
   .auxiliary-cover > .g3-header {
     position: relative;
@@ -1902,13 +1905,21 @@ html[data-android-pip="true"] .persistent-player-stage iframe {
     min-height: 0;
   }
 
-  /* Rests on the bottom navigation bar: g3's bar is a 3.25rem item with
-     0.375rem of padding above it and at least that below, plus its hairline. */
+  /* Rests on the bottom navigation bar. g3-ui measures the bar for each mode
+     (`--g3-bar-clearance`: its height plus a 0.5rem gap), so this follows the
+     taller Material bar too. The fallback is the iOS bar. */
   .persistent-player.mini {
     --tawny-mini-bottom: calc(
-      3.625rem +
-      1px +
-      max(0.375rem, var(--g3-safe-area-bottom, env(safe-area-inset-bottom))) +
+      var(
+        --g3-bar-clearance,
+        calc(
+          1px +
+          3.625rem +
+          max(0.375rem, var(--g3-safe-area-bottom, env(safe-area-inset-bottom))) +
+          0.5rem
+        )
+      ) -
+      0.5rem +
       var(--tawny-mini-gap)
     );
   }
@@ -1946,14 +1957,21 @@ html[data-android-pip="true"] .persistent-player-stage iframe {
 /* A toast rises above the bottom bar, and above the mini bar resting on it,
    rather than covering the tabs it would then have to be dismissed to reach.
    Sheet routes hide the bar, so the toast drops back to the screen edge there.
-   The wide layout's rail is at the side and needs nothing. g3-ui reads
+   The rail (from 64rem) is at the side and needs nothing. g3-ui reads
    `--g3-toast-bottom`; the bar's height is the one the mini bar rests on. */
-@container g3-app-shell (width < 48rem) {
+@container g3-app-shell (width < 64rem) {
   .g3-app-shell:has(.tawny-shell:not(.tawny-shell-cover, .tawny-shell-auxiliary)) .g3-toast-bottom {
     --tawny-nav-height: calc(
-      3.625rem +
-      1px +
-      max(0.375rem, var(--g3-safe-area-bottom, env(safe-area-inset-bottom)))
+      var(
+        --g3-bar-clearance,
+        calc(
+          1px +
+          3.625rem +
+          max(0.375rem, var(--g3-safe-area-bottom, env(safe-area-inset-bottom))) +
+          0.5rem
+        )
+      ) -
+      0.5rem
     );
     --g3-toast-bottom: calc(var(--tawny-nav-height) + 0.75rem);
   }
