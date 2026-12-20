@@ -327,7 +327,11 @@
       // caught by the stall and connection timeouts instead.
       timeout: 0,
       stallTimeout: 5000,
-      connectionTimeout: 8000,
+      // Past the server proxy's own patience with a refused request (about
+      // 16 s, `UPSTREAM_REFUSAL_WAITS_MS`): a fresh YouTube URL answers 403
+      // for its first seconds, and the proxy waits that out before answering.
+      // Cut off sooner, the player gave up on a request about to succeed.
+      connectionTimeout: 20000,
     };
     const applePlatform = /Macintosh|iPhone|iPad|iPod/i.test(
       (window.navigator && window.navigator.userAgent) || "",

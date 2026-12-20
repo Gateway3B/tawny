@@ -441,6 +441,11 @@ pub(crate) fn resumable_range_stream(
     .boxed()
 }
 
+/// The pauses before each retry of a refused media request: about 16 s in
+/// all, past the longest warm-up measured, then the refusal goes to the player.
+pub(crate) const UPSTREAM_REFUSAL_WAITS_MS: [u64; 8] =
+    [500, 1_000, 1_500, 2_000, 2_000, 3_000, 3_000, 3_000];
+
 pub async fn playback_proxy(
     Extension(state): Extension<AppServerState>,
     Path(token): Path<String>,
@@ -466,26 +471,29 @@ pub async fn playback_proxy(
     }
 
     let range_requested = request_headers.contains_key(header::RANGE);
-    // A refusal here is usually transient: the CDN gates a burst of ranged
-    // requests and clears within a second or so. Passing the 403 straight
-    // through instead makes it worse, because the player answers with its own
-    // four attempts per segment across every segment in flight, and that
-    // burst is what keeps the gate shut. Absorbing it here turns a retry
-    // storm into a few paced requests.
+    // A refusal here is usually transient, so it is waited out rather than
+    // passed on. A freshly extracted URL answers 403 for its first seconds and
+    // then plays: measured 2026-12-19, 3 to 12 s for every HLS URL tried,
+    // whichever token provider minted its PO token. Passed straight through,
+    // that 403 had the player give the session up and resolve a new one,
+    // whose URLs were fresh and refused in turn: a spinner that never ended.
+    // The CDN also gates a burst of ranged requests for a second or so, and
+    // the player answers a 403 with four attempts per segment in flight,
+    // which keeps that gate shut. Paced retries here cover both.
     let mut upstream = match request_playback_upstream(&state, &target, &request_headers).await {
         Ok(response) => response,
         Err(_) => {
             return media_proxy_error(StatusCode::BAD_GATEWAY, "Media source is unavailable");
         }
     };
-    for attempt in 0..3u32 {
+    for wait_ms in UPSTREAM_REFUSAL_WAITS_MS {
         if !matches!(
             upstream.status(),
             StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
         ) {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(200 * u64::from(attempt + 1) * 2)).await;
+        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
         match request_playback_upstream(&state, &target, &request_headers).await {
             Ok(response) => upstream = response,
             Err(_) => break,

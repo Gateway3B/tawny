@@ -126,23 +126,12 @@ impl AppServerState {
             .map_err(|failure| unavailable(Some(failure), 0))?;
         let extracted_at = started.elapsed();
 
-        if let Some(mut source) = ytdlp_hls_source(&formats) {
-            // A refused source is handed out only when a second extraction
-            // fares no better: a first frame and a spinner is what it plays.
-            // Each extraction asks the clients afresh, and which of them meets
-            // the bot check changes from one run to the next.
-            if !self.hls_is_playable(&source).await {
-                crate::telemetry::diagnostic(crate::telemetry::Diagnostic::PlaybackTailRetry);
-                if let Some(retried) = self
-                    .ytdlp_formats(video_id)
-                    .await
-                    .ok()
-                    .as_deref()
-                    .and_then(ytdlp_hls_source)
-                {
-                    source = retried;
-                }
-            }
+        // Handed out as it is, without fetching a segment to check it first. A
+        // fresh URL answers 403 for its first seconds and then plays (3 to
+        // 12 s, measured 2026-12-19), so a check this early condemned sound
+        // sources and extracted again, which only restarted that wait. The
+        // proxy waits it out instead (`UPSTREAM_REFUSAL_WAITS_MS`).
+        if let Some(source) = ytdlp_hls_source(&formats) {
             crate::telemetry::diagnostic(crate::telemetry::Diagnostic::PlaybackHls);
             let total = started.elapsed();
             crate::telemetry::playback_resolved(1, extracted_at, extracted_at, total, total);

@@ -444,42 +444,6 @@ impl AppServerState {
             .all(|available| available)
     }
 
-    /// Whether YouTube serves an HLS source's media, judged by one segment.
-    ///
-    /// The manifest of a refused source still loads, so the player shows a
-    /// first frame at best and then spins. Measured 2026-12-19 from a home
-    /// address YouTube had flagged: every `web_embedded` playlist loaded while
-    /// its segments answered 403, while another client's HLS played whole.
-    /// Only a refusal counts: a slow or unreachable answer is no proof either
-    /// way, and this sits in front of the first frame.
-    pub(crate) async fn hls_is_playable(&self, source: &PlaybackSource) -> bool {
-        let check = async {
-            let text = |url: reqwest::Url| async move {
-                let response = self.media_http.get(url).send().await.ok()?;
-                response
-                    .status()
-                    .is_success()
-                    .then_some(response.text().await.ok()?)
-            };
-            let master = reqwest::Url::parse(&source.url).ok()?;
-            let variant = first_playlist_uri(&text(master.clone()).await?, &master)?;
-            let segment = first_playlist_uri(&text(variant.clone()).await?, &variant)?;
-            let response = self
-                .media_http
-                .get(segment)
-                .header(reqwest::header::RANGE, "bytes=0-1023")
-                .send()
-                .await
-                .ok()?;
-            Some(response.status() != reqwest::StatusCode::FORBIDDEN)
-        };
-        tokio::time::timeout(Duration::from_secs(6), check)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(true)
-    }
-
     /// A channel's Shorts, listed by yt-dlp.
     ///
     /// rustypipe 0.11.4 cannot read the Shorts tab at all: verified 2026-08-13
@@ -1091,42 +1055,6 @@ pub(crate) fn ytdlp_hls_source(formats: &[YtdlpFormat]) -> Option<PlaybackSource
         request_headers: Vec::new(),
         tracks: Vec::new(),
     })
-}
-
-/// The first URI an HLS playlist lists - a master's first variant, a media
-/// playlist's first segment - resolved against the playlist's own URL.
-pub(crate) fn first_playlist_uri(playlist: &str, base: &reqwest::Url) -> Option<reqwest::Url> {
-    let line = playlist
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with('#'))?;
-    base.join(line).ok()
-}
-
-#[cfg(test)]
-mod hls_check_tests {
-    use super::*;
-
-    #[test]
-    fn the_first_listed_uri_is_resolved_against_its_playlist() {
-        let base = reqwest::Url::parse("https://example.com/api/manifest/hls_variant/x/index.m3u8")
-            .expect("base");
-        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n\nhttps://a.example/v1.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nhttps://a.example/v2.m3u8\n";
-        assert_eq!(
-            first_playlist_uri(master, &base)
-                .map(String::from)
-                .as_deref(),
-            Some("https://a.example/v1.m3u8")
-        );
-        let media = "#EXTM3U\n#EXTINF:5.0,\nseg/0.ts\n#EXTINF:5.0,\nseg/1.ts\n";
-        assert_eq!(
-            first_playlist_uri(media, &base)
-                .map(String::from)
-                .as_deref(),
-            Some("https://example.com/api/manifest/hls_variant/x/seg/0.ts")
-        );
-        assert!(first_playlist_uri("#EXTM3U\n#EXT-X-ENDLIST\n", &base).is_none());
-    }
 }
 
 #[cfg(test)]
