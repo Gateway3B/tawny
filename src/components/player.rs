@@ -1106,12 +1106,18 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
     // additionally applies a preference changed in Settings to the video that
     // is already playing, without waiting for the next one to start.
     let audio_preference_state = app_state;
-    use_effect(move || {
-        let preferred_language = audio_preference_state
+    // Through a memo of the one field: read whole, the settings re-ran this
+    // on every write to any setting, several of them as a video starts, and
+    // each pass asked the player to switch language again.
+    let audio_language_setting = use_memo(move || {
+        audio_preference_state
             .settings
             .read()
             .preferred_audio_language
-            .clone();
+            .clone()
+    });
+    use_effect(move || {
+        let preferred_language = audio_language_setting();
         // Through the id memo: `active_video` changes every five seconds with
         // progress, and re-applied the track each time.
         if playing_id.read().is_some() {

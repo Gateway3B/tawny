@@ -216,6 +216,30 @@ test("on-demand playback keeps its platform codec preferences", async () => {
   }
 });
 
+test("an audio language is selected only when it changes what plays", async () => {
+  const h = harness();
+  await h.transport.attach(h.video, session());
+  const player = h.players[0];
+  const languages = [];
+  player.selectAudioLanguage = (language) => languages.push(language);
+  // YouTube's HLS: one undetermined track. Asking it for English again and
+  // again emptied the buffers on each pass and stalled the first frame.
+  player.variants = [{ id: 1, height: 1080, audioId: 1, language: "und", active: true }];
+  assert.equal(h.transport.setAudioTrack(h.video, "en"), false);
+  assert.equal(h.transport.setAudioTrack(h.video, "und"), true);
+  assert.deepEqual(languages, []);
+  // A dubbed DASH session: the playing language is a no-op, another one switches.
+  player.variants = [
+    { id: 2, height: 1080, audioId: 2, language: "en-US", active: true },
+    { id: 3, height: 1080, audioId: 3, language: "es" },
+  ];
+  assert.equal(h.transport.setAudioTrack(h.video, "en"), true);
+  assert.deepEqual(languages, []);
+  assert.equal(h.transport.setAudioTrack(h.video, "es"), true);
+  assert.deepEqual(languages, ["es"]);
+  await h.transport.detach(h.video);
+});
+
 test("quality switching retains audio identity and language before considering bitrate", async () => {
   const h = harness();
   await h.transport.attach(h.video, session());

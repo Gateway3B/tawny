@@ -1005,6 +1005,19 @@
     if (!runtime?.player || typeof runtime.player.selectAudioLanguage !== "function") {
       return false;
     }
+    // Selecting a language clears what is buffered, so only a real change
+    // goes through. YouTube's HLS has one audio track, undetermined (`und`),
+    // and the viewer's preferred language was applied to it again and again
+    // as a video started: each pass emptied both buffers, and a few in a row
+    // left the player stalled on its first frame (measured 2026-12-19).
+    const primary = (value) =>
+      String(value || "")
+        .toLowerCase()
+        .split(/[-_]/)[0];
+    const state = audioTrackState(video);
+    const wanted = primary(language);
+    if (state?.active && primary(state.active) === wanted) return true;
+    if (!state?.tracks.some((track) => primary(track.language) === wanted)) return false;
     runtime.player.selectAudioLanguage(language);
     // Choosing a language picks a variant again; keep the picture as it was.
     const height = runtime.manualQuality ?? runtime.autoHeight;
