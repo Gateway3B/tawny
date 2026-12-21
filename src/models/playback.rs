@@ -186,6 +186,30 @@ impl std::fmt::Display for PlaybackFailure {
     }
 }
 
+/// The address YouTube issued a stream URL to: its `ip` query parameter
+/// (`…&ip=203.0.113.7&…`), or the `/ip/<address>/` segment of a manifest URL.
+/// Two resolvers whose URLs carry the same one look like one client to
+/// YouTube, whatever device they run on.
+#[cfg_attr(
+    not(any(feature = "server", target_os = "android")),
+    allow(dead_code, reason = "read by the server and the Android resolver")
+)]
+pub fn stream_egress(url: &str) -> Option<String> {
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    let from_query = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("ip="))
+        .map(|value| value.replace("%3A", ":").replace("%3a", ":"));
+    let from_path = || {
+        let mut segments = path.split('/');
+        segments.find(|segment| *segment == "ip")?;
+        segments.next().map(str::to_string)
+    };
+    from_query
+        .or_else(from_path)
+        .filter(|address| !address.is_empty())
+}
+
 // ---------------------------------------------------------------------------
 // The viewer
 //
@@ -196,7 +220,31 @@ impl std::fmt::Display for PlaybackFailure {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlaybackFailure, PlaybackFailureOrigin};
+    use super::{PlaybackFailure, PlaybackFailureOrigin, stream_egress};
+
+    #[test]
+    fn a_stream_url_says_which_address_it_was_issued_to() {
+        assert_eq!(
+            stream_egress(
+                "https://rr1.googlevideo.com/videoplayback?expire=1&ip=203.0.113.7&id=o-A"
+            ),
+            Some("203.0.113.7".into())
+        );
+        assert_eq!(
+            stream_egress(
+                "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1/ip/203.0.113.7/id/x/file/index.m3u8"
+            ),
+            Some("203.0.113.7".into())
+        );
+        assert_eq!(
+            stream_egress("https://rr1.googlevideo.com/videoplayback?ip=2001%3Adb8%3A%3A1&id=x"),
+            Some("2001:db8::1".into())
+        );
+        assert_eq!(
+            stream_egress("http://127.0.0.1:8081/api/v1/playback/proxy/abc"),
+            None
+        );
+    }
 
     #[test]
     fn a_copied_failure_carries_everything_the_stage_shows() {

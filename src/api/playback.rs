@@ -14,6 +14,15 @@ pub async fn resolve_playback(
     state.playback_session(&video_id, prefer_sabr, fresh).await
 }
 
+/// The address YouTube issues this server's stream URLs to, once it has
+/// resolved one. A phone that would get the same one asks the server instead
+/// of resolving itself: from one address YouTube sees one client either way,
+/// and the phone's DASH is what a flagged address gets refused part way.
+#[get("/api/v1/playback-egress")]
+pub async fn playback_egress() -> Result<Option<String>> {
+    Ok(crate::server::resolve::playback_egress())
+}
+
 /// What the typed server function error needs. Failures the resolver never
 /// saw - the request not arriving, or not decoding - are classified here.
 impl From<ServerFnError> for PlaybackFailure {

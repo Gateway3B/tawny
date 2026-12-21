@@ -1,5 +1,33 @@
 use super::*;
 
+/// The address YouTube issued the server's last stream URLs to. A phone on the
+/// same connection gets the same one, and gains nothing by resolving itself
+/// (`playback_egress`).
+static EGRESS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// See [`EGRESS`].
+pub fn playback_egress() -> Option<String> {
+    EGRESS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+fn record_egress(session: &PlaybackSession) {
+    let primary = &session.primary;
+    let egress = crate::models::stream_egress(&primary.url).or_else(|| {
+        primary
+            .tracks
+            .iter()
+            .find_map(|track| crate::models::stream_egress(&track.url))
+    });
+    if egress.is_some() {
+        *EGRESS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = egress;
+    }
+}
+
 impl AppServerState {
     /// A playback session for `video_id`, resolved once and handed out again.
     ///
@@ -26,6 +54,7 @@ impl AppServerState {
             self.forget_playback_resolve(video_id, &resolve);
         }
         let resolved = resolved?;
+        record_egress(&resolved.session);
         Ok(self.proxy_session(resolved.session).await)
     }
 

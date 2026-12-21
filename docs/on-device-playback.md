@@ -54,6 +54,16 @@ player.rs ─ resolve_session (playback_resolver.rs)
   returns 401; it cannot renew a native session. The eval channel stays with
   the media element until it is replaced or detached, and credentials stay in
   the native cookie jar.
+- **One resolve per video.** Opening a video asks twice at once (the watch
+  page warming the session and the player wanting it). Asks for a video whose
+  resolve is still running join it, as the server's do, rather than running
+  yt-dlp again.
+- **Skipped where it gains nothing.** A stream URL carries the address YouTube
+  issued it to (`ip=`). The phone remembers its own for ten minutes, the server
+  reports its own (`/api/v1/playback-egress`), and while the two match the
+  player asks the server instead. On the same home connection, YouTube sees
+  one client either way, and DASH from a flagged address was refused part way
+  through (2026-12-21: about 20 s in, every range 403, until a fresh resolve).
 
 ## What it costs
 

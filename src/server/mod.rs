@@ -54,7 +54,7 @@ mod library_move;
 
 mod proxy;
 
-mod resolve;
+pub(crate) mod resolve;
 
 mod segments;
 

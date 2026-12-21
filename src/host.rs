@@ -76,6 +76,7 @@ mod routes {
         #[cfg(target_os = "android")]
         let router = router
             .route("/__tawny/resolve", post(resolve))
+            .route("/__tawny/egress", post(egress))
             .route("/__tawny/export/begin", post(export_begin))
             .route("/__tawny/export/finish", post(export_finish));
         #[cfg(feature = "desktop")]
@@ -116,6 +117,12 @@ mod routes {
     /// On-phone resolving: yt-dlp in the app, streams through the local relay.
     async fn resolve(Json(request): Json<Resolve>) -> Json<Value> {
         answer(crate::local_streams::resolve(&request.video_id, request.fresh).await)
+    }
+
+    #[cfg(target_os = "android")]
+    /// The address YouTube issued the phone's last streams to, while known.
+    async fn egress() -> Json<Value> {
+        answer(Ok::<_, String>(crate::local_streams::egress()))
     }
 
     #[cfg(target_os = "android")]
