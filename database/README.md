@@ -58,5 +58,7 @@ restore the SurrealDB volume using your own home-lab backup process.
 ## Upgrading a v3 datastore
 
 For Compose, use the [platform upgrade procedure](https://github.com/g3techhq/g3-platform/blob/main/docs/surrealdb-upgrades.md) to prepare an empty bind directory.
-Set `TAWNY_SURREALDB_VOLUME` to the absolute path of the prepared directory and `SURREALDB_VERSION=4.0.1` before starting the new stack.
+Set `TAWNY_SURREALDB_VOLUME` to the absolute path of the prepared directory and `SURREALDB_VERSION=4.1.2` before starting the new stack.
+
+A 4.0 datastore needs no conversion: 4.1.2 opens it in place at feature level 4.0, and 4.0.1 can still open it afterwards. Back up the volume first all the same.
 On-device libraries convert when Tawny opens them. Close Tawny and copy its data directory before updating if you need to be able to return to v3.
