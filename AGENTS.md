@@ -24,7 +24,7 @@ built on the **g3 stack** (the same shape as
 | g3-ui (components, theme) | 0.9 | [docs/g3-ui.md](docs/g3-ui.md) |
 | g3-route-transitions (navigation) | 0.7 | [docs/navigation.md](docs/navigation.md) |
 | g3-native-plugins (media, storage, back button) | 0.7 | [docs/mobile.md](docs/mobile.md) |
-| g3-auth (session guard, `#[public]`, record ids) | 0.5 | [docs/authentication.md](docs/authentication.md) |
+| g3-auth (session guard, `#[public]`, record ids) | 0.6 | [docs/authentication.md](docs/authentication.md) |
 | g3-cache (client and server caches) | 0.3 | [docs/architecture.md](docs/architecture.md#data-on-the-client) |
 | SurrealDB + SurrealKit | 4.0.1 / 1.0.0-rc.1 | [database/README.md](database/README.md) |
 | rustypipe (YouTube extraction) | 0.11 | [docs/youtube.md](docs/youtube.md) |

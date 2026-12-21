@@ -28,6 +28,20 @@ const DEVICE_SESSION_DAYS: i64 = 3650;
 
 pub async fn router(state: server::AppServerState) -> anyhow::Result<Router> {
     let db = Arc::clone(&state.db);
+    // Requests lease connections from a pool (`lease_db` below). On a server,
+    // `state.db` is its first and more open on demand, up to
+    // SURREALDB_POOL_MAX (default: one). The backend inside the app holds its
+    // library file under an exclusive lock, so it keeps its one connection.
+    let pool = if server::on_device().is_some() {
+        g3_auth::DbPool::from(Arc::clone(&db))
+    } else {
+        g3_auth::DbPool::with_first(
+            Arc::clone(&db),
+            g3_auth::DbPoolConfig::from_env()?,
+            crate::db::connect,
+        )
+        .await?
+    };
     let mut session_config = SessionConfig::default()
         .with_cookie_path("/")
         .with_secure(auth::secure_cookies());
@@ -39,7 +53,7 @@ pub async fn router(state: server::AppServerState) -> anyhow::Result<Router> {
             .with_max_age(Some(lifetime));
     }
     let session_store =
-        SessionStore::new(Some(auth::session_pool(Arc::clone(&db))), session_config).await?;
+        SessionStore::new(Some(auth::session_pool(pool.clone())), session_config).await?;
     // Every page is public: the client signs a first-time visitor in as a
     // guest from whichever page they opened. Server functions are not,
     // unless marked `#[g3_auth::public]`.
@@ -79,13 +93,13 @@ pub async fn router(state: server::AppServerState) -> anyhow::Result<Router> {
             g3_auth::rate_limit::enforce,
         ))
         .layer(Extension(state))
-        .layer(Extension(Arc::clone(&db)))
+        .layer(from_fn_with_state(pool.clone(), g3_auth::lease_db::<Any>))
         .layer(from_fn_with_state(
             guard,
             require_session::<auth::AppUser, Any>,
         ))
         .layer(
-            AuthSessionLayer::<auth::AppUser, Any>::new(Some(db))
+            AuthSessionLayer::<auth::AppUser, Any>::new(Some(pool))
                 .with_config(AuthConfig::<String>::default().set_cache(false)),
         )
         .layer(SessionLayer::new(session_store))

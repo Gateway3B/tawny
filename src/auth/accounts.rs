@@ -289,7 +289,7 @@ pub type AuthSession = g3_auth::AuthSession<AppUser, Any>;
 
 /// Serving and migration use the same account-tracked adapter.
 pub fn session_pool<C: surrealdb::Connection>(
-    db: std::sync::Arc<Surreal<C>>,
+    db: impl Into<g3_auth::DbPool<C>>,
 ) -> g3_auth::SurrealSessionPool<C> {
     g3_auth::SurrealSessionPool::new(db).track_accounts::<AppUser>()
 }
@@ -709,8 +709,11 @@ mod tests {
             <g3_auth::SessionUser<AppUser> as Authentication<
                 g3_auth::SessionUser<AppUser>,
                 String,
-                std::sync::Arc<Surreal<Any>>,
-            >>::load_user(record_key(&first.id).into(), Some(&state.db))
+                g3_auth::DbPool<Any>,
+            >>::load_user(
+                record_key(&first.id).into(),
+                Some(&g3_auth::DbPool::from(std::sync::Arc::clone(&state.db))),
+            )
             .await
             .is_err()
         );
