@@ -13,7 +13,7 @@ class Events {
 
   addEventListener(name, handler, options) {
     const listeners = this.listeners.get(name) || [];
-    listeners.push({ handler, once: options?.once });
+    listeners.push({ handler, once: options?.once, capture: options === true || options?.capture });
     this.listeners.set(name, listeners);
   }
 
@@ -24,8 +24,21 @@ class Events {
     );
   }
 
+  // Capture listeners first, as Chromium runs them at the target, and
+  // `stopImmediatePropagation` honoured: the transport relies on both to keep
+  // errors it is handling from the player's own `onerror`.
   dispatchEvent(event) {
-    for (const listener of [...(this.listeners.get(event.type) || [])]) {
+    let stopped = false;
+    const stop = event.stopImmediatePropagation;
+    event.stopImmediatePropagation = () => {
+      stopped = true;
+      stop?.call(event);
+    };
+    const listeners = [...(this.listeners.get(event.type) || [])].sort(
+      (left, right) => Number(Boolean(right.capture)) - Number(Boolean(left.capture)),
+    );
+    for (const listener of listeners) {
+      if (stopped) break;
       if (listener.once) this.removeEventListener(event.type, listener.handler);
       listener.handler(event);
     }
@@ -313,6 +326,29 @@ test("a failed stream renews as audio while hidden and restores the latest sessi
   await h.transport.detach(h.video);
 });
 
+test("playback refused on a hidden page carries on as audio and gets its picture back", async () => {
+  const h = harness();
+  await h.transport.attach(h.video, session(), { videoId: "video" });
+  assert.equal(h.transport.continueHidden(h.video), false, "a visible page is left alone");
+  // Stalled when the screen went off, then paused by Chrome once data came.
+  h.document.visibilityState = "hidden";
+  h.video.currentTime = 123;
+  h.video.pause();
+  assert.equal(h.transport.continueHidden(h.video), true);
+  await h.settle();
+  assert.equal(h.players.length, 2);
+  assert.doesNotMatch(h.players[1].manifest, /contentType="video"/);
+  assert.equal(h.video.currentTime, 123);
+  assert.equal(h.video.paused, false);
+  assert.equal(h.transport.continueHidden(h.video), false, "audio already plays hidden");
+  h.video.currentTime = 180;
+  h.visible();
+  await h.settle();
+  assert.match(h.players[2].manifest, /contentType="video"/);
+  assert.equal(h.video.currentTime, 180);
+  await h.transport.detach(h.video);
+});
+
 test("renewal retries a connection failure and a temporary server error without dropping the runtime", async () => {
   let requests = 0;
   let h;
@@ -515,6 +551,46 @@ test("a stream that fails while paused renews without starting to play", async (
   await h.transport.detach(h.video);
 });
 
+test("a second track failing while the session renews is not the player's error", async () => {
+  // A dead session refuses audio and video a few milliseconds apart. The
+  // second refusal reached the player's own `onerror`, which remounted the
+  // element on the dead session at the last saved position: a loop.
+  let answer;
+  let requests = 0;
+  const h = harness(() => {
+    requests++;
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  });
+  await h.transport.attach(h.video, session(), { refreshUrl: "/renew" });
+  let playerErrors = 0;
+  h.video.addEventListener("error", () => playerErrors++);
+  h.fail();
+  h.fail();
+  await h.settle();
+  assert.equal(requests, 1);
+  assert.equal(playerErrors, 0);
+  answer({ ok: true, json: async () => session("renewed") });
+  await h.settle();
+  assert.equal(h.players.length, 2);
+  assert.match(h.players[1].manifest, /renewed/);
+  assert.equal(playerErrors, 0);
+  await h.transport.detach(h.video);
+});
+
+test("a renewal that fails reaches the player once", async () => {
+  let playerErrors = 0;
+  const h = harness(async () => ({ ok: false, status: 404 }));
+  await h.transport.attach(h.video, session(), { refreshUrl: "/renew" });
+  h.video.addEventListener("error", () => playerErrors++);
+  h.fail();
+  h.fail();
+  await h.settle();
+  assert.equal(playerErrors, 1);
+  await h.transport.detach(h.video);
+});
+
 test("a stream that fails while playing renews and carries on playing", async () => {
   const h = harness(async () => ({ ok: true, json: async () => session("renewed") }));
   await h.transport.attach(h.video, session(), { refreshUrl: "/renew" });
@@ -681,6 +757,81 @@ test("auto quality steps down a rung when playback stalls, and not during the fi
   await h.transport.detach(h.video);
 });
 
+test("auto quality steps down when the clock stops, even at readyState 4", async () => {
+  // Android's WebView reported HAVE_ENOUGH_DATA through a three-minute freeze
+  // on a segment YouTube trickled through.
+  const h = harness();
+  h.hooks.load = () => {
+    h.players.at(-1).variants = [
+      { id: 1, width: 1920, height: 1080, audioId: 1, language: "en", bandwidth: 4_000_000 },
+      { id: 2, width: 1280, height: 720, audioId: 1, language: "en", bandwidth: 2_000_000 },
+      { id: 3, width: 854, height: 480, audioId: 1, language: "en", bandwidth: 1_000_000 },
+    ];
+  };
+  await h.transport.attach(h.video, session(), { videoId: "video" });
+  const player = h.players[0];
+  const tick = (ms, advance) => {
+    for (let i = 0; i < ms / 500; i++) {
+      h.clock.now += 500;
+      h.video.currentTime += advance;
+      for (const check of h.intervals) check();
+    }
+  };
+  h.video.paused = false;
+  h.video.seeking = false;
+  h.video.readyState = 4;
+  tick(10_000, 0.5);
+  assert.equal(player.selections.length, 1, "a moving clock is left alone");
+  tick(3_000, 0);
+  assert.equal(player.selections.length, 2);
+  assert.equal(player.selections[1][0].id, 2);
+  // A seek that never gets its data steps down too, once its grace is over.
+  h.video.seeking = true;
+  h.video.readyState = 1;
+  h.video.dispatchEvent({ type: "seeking" });
+  tick(2_000, 0);
+  assert.equal(player.selections.length, 2, "a seek gets its grace");
+  tick(4_000, 0);
+  assert.equal(player.selections.length, 3);
+  await h.transport.detach(h.video);
+});
+
+test("a stall that outlasts two step-downs reloads the source where it stands", async () => {
+  // A phone resuming a video paused for an hour froze with data buffered and
+  // slid from 1080p to 144p, each switch cancelling the last one's requests.
+  const h = harness(async () => ({ ok: true, json: async () => session("renewed") }));
+  h.hooks.load = () => {
+    h.players.at(-1).variants = [1080, 720, 480, 360].map((height, index) => ({
+      id: index + 1,
+      width: Math.round((height * 16) / 9),
+      height,
+      audioId: 1,
+      language: "en",
+      bandwidth: height * 4000,
+    }));
+  };
+  await h.transport.attach(h.video, session(), { videoId: "video", refreshUrl: "/renew" });
+  const player = h.players[0];
+  h.video.paused = false;
+  h.video.seeking = false;
+  h.video.readyState = 4;
+  h.video.currentTime = 1161;
+  const tick = (ms) => {
+    for (let i = 0; i < ms / 500; i++) {
+      h.clock.now += 500;
+      for (const check of h.intervals) check();
+    }
+  };
+  tick(20_000);
+  await h.settle();
+  assert.equal(player.selections.length, 3, "two rungs down, no further");
+  assert.ok(h.transport.events.some((event) => event.phase === "stall-reload"));
+  assert.equal(h.players.length, 2);
+  assert.match(h.players[1].manifest, /renewed/);
+  assert.equal(h.video.currentTime, 1161);
+  await h.transport.detach(h.video);
+});
+
 test("auto quality steps down when the decoder drops frames, though nothing stalls", async () => {
   const h = harness();
   h.hooks.load = () => {
@@ -701,6 +852,7 @@ test("auto quality steps down when the decoder drops frames, though nothing stal
   const play = (seconds, dropShare) => {
     for (let i = 0; i < seconds * 2; i++) {
       h.clock.now += 500;
+      h.video.currentTime += 0.5;
       quality.totalVideoFrames += 30;
       quality.droppedVideoFrames += Math.round(30 * dropShare);
       for (const check of h.intervals) check();
@@ -714,6 +866,22 @@ test("auto quality steps down when the decoder drops frames, though nothing stal
   play(6, 0.5);
   assert.equal(player.selections.length, selected);
   h.document.visibilityState = "visible";
+  // Nor does the Android app with the screen off or another app in front:
+  // the page stays visible there, and only the window's focus says so.
+  h.document.documentElement = { dataset: { androidApp: "true" } };
+  h.document.hasFocus = () => false;
+  play(6, 0.9);
+  assert.equal(player.selections.length, selected);
+  h.document.hasFocus = () => true;
+  // And a OnePlus says neither: there, a page dropping every frame is one
+  // nobody can see.
+  play(6, 1);
+  assert.equal(player.selections.length, selected);
+  // Unless the host marks the Activity as in the background, which it does.
+  h.document.documentElement.dataset.g3AppBackground = "true";
+  play(6, 0.5);
+  assert.equal(player.selections.length, selected);
+  delete h.document.documentElement.dataset.g3AppBackground;
   // One in three dropped: down a rung, clearing what is buffered ahead.
   play(5, 0.34);
   assert.equal(player.selections.length, selected + 1);

@@ -423,6 +423,7 @@ fn attach_player_session(
     audio_only: bool,
     preferred_audio_language: &str,
     resume_seconds: u64,
+    retrying: bool,
 ) {
     let Ok(session) = serde_json::to_string(&session) else {
         return;
@@ -480,6 +481,11 @@ fn attach_player_session(
                 if (window.TawnyPlayerControls) {{
                     window.TawnyPlayerControls.attach(media);
                 }}
+                // A retry carries on where the element was. The saved position
+                // is only written every five seconds, so starting a retry there
+                // replayed up to five seconds, and a session that kept failing
+                // at the same point looped over them.
+                const retryAt = {retrying} ? window.TawnyTransport.rememberedPosition(videoId) : 0;
                 const serverBase = window.TawnyTransport.playbackServerBase({{ serverUrl }});
                 const refreshPath = `/api/v1/playback/${{encodeURIComponent(videoId)}}?prefer_sabr={prefer_sabr}&fresh=true`;
                 const refreshSession = {native_refresh}
@@ -492,7 +498,7 @@ fn attach_player_session(
                     serverUrl,
                     audioOnly: {audio_only},
                     preferredAudioLanguage,
-                    startTime: {resume_seconds},
+                    startTime: retryAt > 0 ? retryAt : {resume_seconds},
                     startPaused,
                     refreshUrl: new URL(refreshPath, `${{serverBase}}/`).href,
                     refreshSession,
@@ -787,8 +793,13 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                     // device resolver has no live path), so asking the phone
                     // first would only add the seconds it takes to say no.
                     let from_device = from_device && !is_live;
+                    // Tagged with the attempt too: a retry remounts the element
+                    // at once, and `use_resource` serves its previous value
+                    // until the new resolve is in. Attached, that was the
+                    // session that had just failed.
                     Some((
                         id.clone(),
+                        attempt,
                         resolve_session(id, prefer_sabr, fresh, from_device).await,
                     ))
                 }
@@ -812,7 +823,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
             .read()
             .as_ref()
             .and_then(|value| value.as_ref())
-            .map(|(id, _)| id.clone());
+            .map(|(id, _, _)| id.clone());
         let Some(current) = resolved_video_id else {
             return;
         };
@@ -934,7 +945,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
             .read()
             .as_ref()
             .and_then(|value| value.as_ref())
-            .is_some_and(|(id, result)| {
+            .is_some_and(|(id, _, result)| {
                 *id == active
                     && result
                         .as_ref()
@@ -956,7 +967,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                     .read()
                     .as_ref()
                     .and_then(|value| value.as_ref())
-                    .is_some_and(|(id, result)| {
+                    .is_some_and(|(id, _, result)| {
                         playing_id().as_ref() == Some(id) && result.is_err()
                     });
             // Keep buffering and automatic recovery alive, but a final failure
@@ -1169,13 +1180,13 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
         .read()
         .as_ref()
         .and_then(|value| value.as_ref())
-        .is_some_and(|(id, _)| *id == video.id);
+        .is_some_and(|(id, attempt, _)| *id == video.id && *attempt == playback_attempt());
     let playback_session = playback_resource
         .read()
         .as_ref()
         .and_then(|value| value.as_ref())
-        .filter(|(id, _)| *id == video.id)
-        .and_then(|(_, result)| result.as_ref().ok())
+        .filter(|(id, attempt, _)| *id == video.id && *attempt == playback_attempt())
+        .and_then(|(_, _, result)| result.as_ref().ok())
         .cloned();
     // Why the server found nothing to play, in its own words - a stopped
     // yt-dlp sidecar, for one - rather than a generic "check the log".
@@ -1183,8 +1194,8 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
         .read()
         .as_ref()
         .and_then(|value| value.as_ref())
-        .filter(|(id, _)| *id == video.id)
-        .and_then(|(_, result)| result.as_ref().err())
+        .filter(|(id, attempt, _)| *id == video.id && *attempt == playback_attempt())
+        .and_then(|(_, _, result)| result.as_ref().err())
         .cloned();
     let fallback_url = playback_session
         .as_ref()
@@ -1236,6 +1247,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
     // Resume where this video was left, unless it already ran to the end - then
     // starting over is what replaying it means.
     let attach_resume_seconds = video.resume_seconds();
+    let attach_retrying = playback_attempt() > 0;
     let caption_tracks_to_render = (app_state.active_captions)();
     let open_video_id = video.id.clone();
     // The audio-only choice is baked into the manifest the transport builds, so
@@ -1297,6 +1309,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                                     attach_audio_only,
                                     &preferred_audio_language,
                                     attach_resume_seconds,
+                                    attach_retrying,
                                 );
                             }
                         },

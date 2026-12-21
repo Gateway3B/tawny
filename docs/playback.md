@@ -204,6 +204,26 @@ pointer that cannot hover, a tap shows the controls and the next tap hides
 them; only the play button plays or pauses. Double taps on the left or right
 third seek, on every device.
 
+## Stalls
+
+Auto quality steps down a rung when playback stalls: the element waiting for
+data, a playing clock that has not moved for a second (Android's WebView
+reported `readyState` 4 through a three-minute freeze on a trickled segment),
+or a seek still waiting once its grace is over. A stall that two steps down
+have not cleared reloads the source in place instead, once per stall, through
+the transport's recovery: a phone resuming a video paused for an hour froze
+with data buffered, and stepping further only cancelled each switch's
+requests. Dropped frames step down only while someone can see the picture:
+the Android host marks the page `html[data-g3-app-background]` from the
+Activity's pause to its resume (a OnePlus left the page visible and focused on
+its home screen and with the screen off), and a page dropping nine frames in
+ten is taken for one nobody is watching.
+
+A session that fails renews once; the other tracks' errors that follow are the
+renewal's business, not the player's. Let through, they remounted the element
+on the dead session at the last saved position, a loop a few seconds long. A
+retry resumes where the element was, not at the five-second saved position.
+
 ## Pauses that are not the viewer's
 
 The controls keep a playback intent. When the element pauses while the
@@ -230,6 +250,11 @@ The transport renews an expired playback session once, and a renewal that
 then plays for 30 seconds earns another. A single renewal per video ran out on
 long background listening, where proxy registrations expire after 90 minutes
 and a network drop also spends one.
+
+A video that was waiting for data when the page went away is paused by Chrome
+once the data comes, and every `play()` after that is refused. The controls
+then ask the transport to carry on as audio (`continueHidden`), which loads
+the picture back when the page is visible again.
 
 Every source reload checks whether the page is hidden, including recovery
 after a failed segment or session renewal. Adaptive playback reloads with

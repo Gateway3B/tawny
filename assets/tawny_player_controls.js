@@ -148,6 +148,10 @@
   /// background there.
   function playerBackgrounded(doc) {
     if (doc.visibilityState !== "visible") return true;
+    // Set by the Android host from the Activity's pause to its resume. A
+    // OnePlus left the page visible and focused on its home screen and with
+    // the screen off, so the window's focus alone missed it there.
+    if (doc.documentElement?.dataset?.g3AppBackground === "true") return true;
     const androidApp = doc.documentElement?.dataset?.androidApp === "true";
     return androidApp && typeof doc.hasFocus === "function" && !doc.hasFocus();
   }
@@ -687,7 +691,14 @@
       playbackRecoveryTimer = setTimeout(() => {
         playbackRecoveryTimer = null;
         if (playbackIntent && video.paused && !video.ended) {
-          video.play().catch(() => {});
+          // Refused on a hidden page, or let through and paused again at
+          // once: either way the transport carries on as audio.
+          const stillRefused = () => {
+            if (playbackIntent && video.paused && document.visibilityState === "hidden") {
+              window.TawnyTransport?.continueHidden?.(video);
+            }
+          };
+          video.play().then(() => setTimeout(stillRefused, 1000), stillRefused);
         }
       }, delay);
     }

@@ -730,6 +730,8 @@
         inPlaceRetries: 0,
         lastProgressPosition: resumeTime,
         options: recoveryOptions,
+        session,
+        audioOnly: Boolean(options.audioOnly || hiddenStart),
       };
       runtimes.set(video, runtime);
       runtime.errorHandler = (event) => event.stopImmediatePropagation();
@@ -785,6 +787,15 @@
         runtime.errorHandler = (event) => {
           event.stopImmediatePropagation();
           if (runtime.cancelled || video.__tawnyGeneration !== generation) return;
+          // The old runtime stays loaded while a renewal is fetched, and its
+          // other tracks keep failing: a dead session refuses audio and video
+          // alike, a few milliseconds apart. Each of those is this recovery's
+          // business. Let through, the second reached the player's own error
+          // handler, which remounted the element on the dead session at the
+          // last saved position and cut the renewal off: playback looped back
+          // a few seconds, again and again.
+          if (runtime.recovering) return;
+          runtime.recovering = true;
           // Where the element is, whenever it has a place: the position this
           // source was loaded at is only for a failure before it got one.
           // Taking the later of the two pulled a viewer who had gone back to
@@ -814,15 +825,17 @@
             : loadSources(video, session, nextOptions, generation, index + 1);
           recovery.catch((error) => {
             if (video.__tawnyGeneration !== generation) return;
+            // A renewal that failed before loading anything left this
+            // runtime's handler in place; this error is for the player.
+            video.removeEventListener("error", runtime.errorHandler, true);
             emit(video, "tawnytransporterror", { message: String(error) });
             video.dispatchEvent(new CustomEvent("tawnytransportexhausted"));
             video.dispatchEvent(new Event("error"));
           });
         };
-        video.addEventListener("error", runtime.errorHandler, {
-          once: true,
-          capture: true,
-        });
+        // Not `once`: it stays to absorb the errors that follow the first,
+        // until the replacement runtime removes it.
+        video.addEventListener("error", runtime.errorHandler, { capture: true });
         return sourceLabel(source);
       } catch (error) {
         lastError = error;
@@ -902,6 +915,31 @@
       position: attachOptions.startTime,
     });
     return loadSources(video, session, attachOptions, generation, 0);
+  }
+
+  // Chrome on Android lets a hidden page's video carry on only if it was
+  // playing when the page went away. One that was waiting for data then (a
+  // segment YouTube trickled through) is paused once the data arrives, and
+  // every play() after that is refused: audio that stopped for good with the
+  // screen off. Audio alone may always play hidden, so the video is reloaded
+  // that way where it stopped, and its picture comes back with the screen
+  // (`restoreVideoWhenVisible`).
+  function continueHidden(video) {
+    const runtime = runtimes.get(video);
+    if (!runtime?.session || runtime.audioOnly || runtime.cancelled) return false;
+    if (document.visibilityState !== "hidden" || !video.isConnected) return false;
+    recordTransportEvent({ phase: "continuing-hidden", position: playbackPosition(video) });
+    loadSources(
+      video,
+      runtime.session,
+      { ...runtime.options, startTime: playbackPosition(video), startPaused: false },
+      video.__tawnyGeneration,
+      0,
+    ).catch((error) => {
+      emit(video, "tawnytransporterror", { message: String(error) });
+      video.dispatchEvent(new Event("error"));
+    });
+    return true;
   }
 
   async function detach(video) {
@@ -1095,6 +1133,11 @@
   /// A single stall this long steps down; so do two shorter ones this close.
   const STALL_STEP_MS = 1500;
   const STALL_REPEAT_WINDOW_MS = 30000;
+  /// A playing clock that has not moved for this long is stalled, whatever
+  /// the element's readyState says.
+  const CLOCK_STOPPED_MS = 1000;
+  /// Rungs a stall may step down before the source is reloaded instead.
+  const STUCK_STEPS_BEFORE_RELOAD = 2;
   /// A decoder that cannot keep up never stalls: the media pipeline keeps the
   /// audio clock and drops or delays pictures instead, so the picture lags
   /// the sound. Over this window, dropping at least this share of frames
@@ -1102,6 +1145,23 @@
   const DROP_WINDOW_MS = 4000;
   const DROP_SHARE = 0.1;
   const DROP_MIN_FRAMES = 60;
+  /// A share of frames dropped that only a picture nobody sees reaches.
+  const UNSEEN_DROP_SHARE = 0.9;
+
+  /// Whether nobody can see the picture. The Android app keeps its WebView
+  /// running while media plays, so the page stays "visible" with the screen
+  /// off or another app in front, and the compositor drops nearly every
+  /// frame. Read as a decoder falling behind, that stepped auto quality down
+  /// to the bottom rung within seconds of the screen going off, clearing the
+  /// buffer at each step. The window losing focus is what still says so.
+  function pictureUnseen(doc) {
+    if (doc.visibilityState !== "visible") return true;
+    // Set by the Android host from the Activity's pause to its resume: the
+    // one signal a OnePlus gives, where focus and visibility never change.
+    if (doc.documentElement?.dataset?.g3AppBackground === "true") return true;
+    const androidApp = doc.documentElement?.dataset?.androidApp === "true";
+    return androidApp && typeof doc.hasFocus === "function" && !doc.hasFocus();
+  }
 
   /// The tallest picture auto quality starts at: the screen's own, in device
   /// pixels, between 1080p and 4K.
@@ -1202,20 +1262,58 @@
     // `getVideoPlaybackQuality` counts since the element loaded; differences
     // between samples give the share dropped lately.
     const frames = [];
+    // Where the clock last moved. Android's WebView can report
+    // HAVE_ENOUGH_DATA while playback stands still: a segment that YouTube
+    // trickled through at a tenth of its bitrate froze a phone for three
+    // minutes at readyState 4, and a check on readyState alone never saw it.
+    let lastTime = video.currentTime;
+    let movedAt = Date.now();
+    // Steps down taken in one stall without the clock moving since, and
+    // whether that stall has had its reload. A phone resuming a video paused
+    // for an hour froze with data buffered and stepped from 1080p to 144p, a
+    // rung every five seconds, each switch cancelling the requests the last
+    // had made; only reloading the source got it playing again.
+    let stuckSteps = 0;
+    let reloaded = false;
+    const reloadInPlace = () => {
+      stalledSince = 0;
+      if (reloaded) return;
+      reloaded = true;
+      recordTransportEvent({
+        phase: "stall-reload",
+        position: playbackPosition(video),
+        height: runtime.autoHeight,
+      });
+      // The transport's own recovery: a renewed session, loaded where the
+      // clock stands.
+      video.dispatchEvent(new Event("error"));
+    };
     const settle = () => {
       quietUntil = Date.now() + STALL_GRACE_MS;
       stalledSince = 0;
       frames.length = 0;
+      movedAt = Date.now();
     };
     video.addEventListener("seeking", settle, { signal });
     const check = () => {
       if (runtime.cancelled || runtime.manualQuality != null || !runtime.autoHeight) return;
       const now = Date.now();
+      if (!video.paused && video.currentTime > lastTime + 0.2) {
+        stuckSteps = 0;
+        reloaded = false;
+      }
+      if (video.currentTime !== lastTime || video.paused) {
+        lastTime = video.currentTime;
+        movedAt = now;
+      }
+      // A seek still waiting for its data once the seek's grace is over is
+      // as stuck as any stall: resuming a video at 2:03 on a slow connection
+      // sat "seeking" for two minutes, and was never stepped down.
       const stuck =
         !video.paused &&
         !video.ended &&
-        !video.seeking &&
-        video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA &&
+        (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ||
+          now - movedAt >= CLOCK_STOPPED_MS) &&
         now >= quietUntil;
       if (!stuck && droppingFrames(now)) {
         recent.length = 0;
@@ -1235,11 +1333,20 @@
         if (recent.length < 2) return;
       }
       recent.length = 0;
+      if (stuck) {
+        if (stuckSteps < STUCK_STEPS_BEFORE_RELOAD && stepDown(video, runtime)) {
+          stuckSteps += 1;
+          settle();
+        } else {
+          reloadInPlace();
+        }
+        return;
+      }
       if (stepDown(video, runtime)) settle();
       else stalledSince = 0;
     };
-    // Only while the picture is playing on a visible page, and outside a
-    // load's, seek's or switch's grace: a hidden page and a buffer being
+    // Only while the picture is playing where someone can see it, and outside
+    // a load's, seek's or switch's grace: a hidden page and a buffer being
     // replaced both drop frames that say nothing about the decoder.
     const droppingFrames = (now) => {
       const playing =
@@ -1247,7 +1354,7 @@
         !video.ended &&
         !video.seeking &&
         now >= quietUntil &&
-        document.visibilityState === "visible" &&
+        !pictureUnseen(document) &&
         typeof video.getVideoPlaybackQuality === "function";
       if (!playing) {
         frames.length = 0;
@@ -1266,6 +1373,15 @@
       const dropped = last.dropped - first.dropped;
       if (now - first.at < DROP_WINDOW_MS - STALL_POLL_MS || total < DROP_MIN_FRAMES) return false;
       if (dropped / total < DROP_SHARE) return false;
+      // Nearly every frame dropped is no picture on screen at all, not a
+      // decoder falling behind. A OnePlus with the screen off or on its home
+      // screen keeps the page visible and focused, so nothing above sees
+      // that, and it dropped 96 frames of 96: each screen-off stepped a rung
+      // down and emptied the buffer, a stop and start every time.
+      if (dropped / total >= UNSEEN_DROP_SHARE) return false;
+      // At the bottom rung there is nowhere to go, and logging every poll
+      // there pushed everything else out of the event log.
+      if (lowerHeight(availableHeights(runtime), runtime.autoHeight) == null) return false;
       recordTransportEvent({ phase: "frames-dropped", height: runtime.autoHeight, dropped, total });
       return true;
     };
@@ -1277,6 +1393,7 @@
   window.TawnyTransport = {
     attach,
     detach,
+    continueHidden,
     rememberedPosition(videoId) {
       return resumePositions.get(videoId) || 0;
     },

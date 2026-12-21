@@ -58,6 +58,14 @@ test("the Android app with its window unfocused is backgrounded though still vis
   assert.equal(playerBackgrounded(androidDocument({ focused: true })), false);
 });
 
+test("the host's background mark wins where focus never changes", () => {
+  // A OnePlus on its home screen, or with the screen off, kept the page
+  // visible and focused.
+  const onePlus = androidDocument({ focused: true });
+  onePlus.documentElement.dataset.g3AppBackground = "true";
+  assert.equal(playerBackgrounded(onePlus), true);
+});
+
 test("a browser tab that only lost focus is not backgrounded", () => {
   assert.equal(playerBackgrounded(androidDocument({ focused: false, app: false })), false);
 });
