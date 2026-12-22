@@ -41,7 +41,22 @@ pub async fn router(state: server::AppServerState) -> anyhow::Result<Router> {
             crate::db::connect,
         )
         .await?
-    };
+    }
+    // The pool answers 503 after 60 s. Finding a stream can take longer: every
+    // yt-dlp client in turn, 30 s each, twice when the first answer is gated.
+    .with_request_timeout(
+        &[
+            "/api/v1/playback/{video_id}",
+            "/api/v1/channels/{channel_id}",
+            "/api/v1/channels/{channel_id}/media",
+        ],
+        std::time::Duration::from_secs(300),
+    )
+    // One request reads every followed channel, or writes a whole library.
+    .with_request_timeout(
+        &["/api/v1/feed/refresh", "/api/v1/library/import"],
+        std::time::Duration::ZERO,
+    );
     let mut session_config = SessionConfig::default()
         .with_cookie_path("/")
         .with_secure(auth::secure_cookies());

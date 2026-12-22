@@ -3604,9 +3604,9 @@ dependencies = [
 
 [[package]]
 name = "g3-auth"
-version = "0.7.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2411c5a00b56a080ca829699839d71f996fd90d86ce6fa526787f02c6b94f5a3"
+checksum = "911e5d43369fcaf42d29d0bb62973cda9ed38964759f0c5a1ee62afce123d772"
 dependencies = [
  "aes-gcm 0.10.3",
  "android-keyring",
