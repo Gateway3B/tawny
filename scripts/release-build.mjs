@@ -14,7 +14,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync 
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { apkProblems, releaseProblems, zipEntries } from "./release-check.mjs";
+import { apkProblems, pageProblems, releaseProblems, zipEntries } from "./release-check.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -72,6 +72,18 @@ function one(dir, test, what) {
   return found[0];
 }
 
+// Where dx builds a hosted app's page before it packs it.
+const page = join(root, "target", "dx", "tawny", "release", "web-hosted");
+
+/**
+ * Empties it before a build. dx adds each build's scripts and wasm, whose names
+ * carry a hash, and never clears the ones before, so the APK, the installer and
+ * the page updates would all carry every earlier page.
+ */
+function forgetEarlierPages() {
+  rmSync(page, { recursive: true, force: true });
+}
+
 /**
  * The page the last hosted build bundled, zipped as the over-the-air page for
  * `target`'s hosts (`just publish` lists it under `pages`). Each platform
@@ -80,7 +92,7 @@ function one(dir, test, what) {
 function zipPage(target) {
   run(process.execPath, [
     join(root, "..", "releases", "scripts", "page-archive.mjs"),
-    join(root, "target", "dx", "tawny", "release", "web-hosted", "public"),
+    join(page, "public"),
     join(folder, `Tawny_${version}_page-${target}.zip`),
   ]);
 }
@@ -108,6 +120,7 @@ if (!windowsOnly) {
     "--abi",
     "arm64-v8a",
   ]);
+  forgetEarlierPages();
   run("dx", [
     "bundle",
     "--android",
@@ -140,6 +153,7 @@ if (!androidOnly) {
   const out = join(bundles, "windows");
   rmSync(out, { recursive: true, force: true });
   run(process.execPath, ["scripts/device-backend.mjs", "desktop", "--release"]);
+  forgetEarlierPages();
   run("dx", [
     "bundle",
     "--desktop",
@@ -159,11 +173,19 @@ if (!androidOnly) {
   // script it compiled, with a `File` line per installed file, under its own
   // bundle folder rather than --out-dir.
   const nsis = join(root, "target", "dx", "tawny", "bundle", "windows", "nsis", "Tawny.nsi");
-  if (!existsSync(nsis) || !/\\tawny_backend\.dll"/.test(readFileSync(nsis, "utf8"))) {
+  const installs = existsSync(nsis) ? readFileSync(nsis, "utf8") : "";
+  if (!/\\tawny_backend\.dll"/.test(installs)) {
     console.error(
       `The installer was packed without tawny_backend.dll (${nsis} does not install it). ` +
         "Check `[bundle] resources` in Dioxus.toml.",
     );
+    process.exit(1);
+  }
+  const problems = pageProblems(
+    [...installs.matchAll(/^\s*File .*\\assets\\www\\(.*)"/gm)].map((file) => file[1]),
+  );
+  if (problems.length > 0) {
+    console.error(`The installer: ${problems.join("; ")}`);
     process.exit(1);
   }
   copyFileSync(

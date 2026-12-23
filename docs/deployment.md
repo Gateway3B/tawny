@@ -47,9 +47,17 @@ Android runs on Ubuntu and uploads an APK and AAB; iOS runs on macOS and uploads
 an IPA. Artifacts expire after 14 days. Both jobs install `dx` from the
 Gateway3B Dioxus fork, which must match the libraries the app builds against.
 
+Both apps are hosted, as in [releases.md](releases.md): the Android job builds the
+device backend for arm64, then the app with `--hosted --target
+aarch64-linux-android` (without `--target`, dx builds for the runner's own
+processor). It stops unless both bundles hold the page once and the backend, are
+for arm64 only and, when there is a key, are signed with it. The hosted iOS
+build has not been tried yet.
+
 Every run numbers its build with the workflow run number, so each store upload
 is higher than the last. Signing is optional and turns on when its repository
-secrets exist; without them the artifacts are unsigned:
+secrets exist. Without them the IPA is unsigned and the Android artifact is named
+`UNSIGNED`:
 
 | Platform | Secrets | Effect |
 | --- | --- | --- |
@@ -57,8 +65,9 @@ secrets exist; without them the artifacts are unsigned:
 | iOS | `IOS_DISTRIBUTION_CERTIFICATE_BASE64`, `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD`, `IOS_APPSTORE_PROFILE_BASE64` | Builds with `--appstore`: an Apple Distribution certificate (`.p12`) and an App Store provisioning profile. |
 
 The Android keystore and passwords are written to the runner only: the job
-appends `[android.signing]` to its copy of `Dioxus.toml` and decodes the
-keystore outside the checkout. The generated Gradle project holds the
+appends `[bundle.android]` to its copy of `Dioxus.toml` (dx accepts
+`[android.signing]` as well and ignores it) and decodes the keystore outside the
+checkout. The generated Gradle project holds the
 passwords, so only `artifacts/` is uploaded; never upload the build directory.
 The iOS certificate goes into a temporary keychain that is deleted when the job
 ends. See [mobile.md](mobile.md#builds) for what a first store submission still
@@ -158,6 +167,11 @@ A server only ever reached on the local network can skip TLS. Set
 cookie and every visit starts a new guest. The iOS app reaches local
 addresses over plain http (`NSAllowsLocalNetworking`); anything over the
 internet needs HTTPS.
+
+The installed apps check the server's certificate. The Android app trusts public
+authorities only, such as Let's Encrypt, so it refuses a self-signed certificate
+or one from an authority of your own, even one installed on the phone. The
+Windows, macOS, Linux and iOS apps also accept an authority the system trusts.
 
 There are two ways to connect a proxy, and the stack does not care which:
 

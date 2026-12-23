@@ -6,7 +6,10 @@
 // the device backend for every ABI it carries the app for. Without it, "Use
 // Tawny on this device" answers that this build has none, which is how 0.1.7
 // shipped: the release steps built the APK without the library, and nothing
-// failed. The Windows installer is NSIS-compressed and cannot be listed here;
+// failed. The APK and the page archives must also hold one page each: dx keeps
+// the scripts and wasm of earlier builds in its page folder and packs them all,
+// and the APK of 2026-12-20 went out with twelve pages, 16 MB too much. The
+// Windows installer is NSIS-compressed and cannot be listed here;
 // `scripts/release-build.mjs` checks the NSIS script dx compiled it from.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,7 +46,18 @@ export function zipEntries(buffer) {
   return names;
 }
 
-/** What is wrong with an APK's native libraries, if anything. */
+/** What is wrong with the page among these file names, if anything. */
+export function pageProblems(names) {
+  const pages = names.filter((name) => name.endsWith(".wasm")).length;
+  return pages === 1
+    ? []
+    : [
+        `it holds ${pages} wasm files, not the page's one. ` +
+          "Empty target/dx/tawny/release/web-hosted and build again.",
+      ];
+}
+
+/** What is wrong with an APK's page and native libraries, if anything. */
 export function apkProblems(entries) {
   const abis = entries.map((name) => /^lib\/([^/]+)\/libmain\.so$/.exec(name)?.[1]).filter(Boolean);
   if (abis.length === 0) {
@@ -51,7 +65,7 @@ export function apkProblems(entries) {
   }
   // Every release is hosted: the page rides in the APK.
   const page = entries.includes("assets/www/index.html")
-    ? []
+    ? pageProblems(entries.filter((name) => name.startsWith("assets/www/")))
     : ["it has no assets/www/index.html: not a hosted build (`dx bundle --hosted`)"];
   return page.concat(
     abis
@@ -79,15 +93,22 @@ export function releaseProblems(version, folder) {
       problems.push(`${path} is missing`);
     }
   }
-  if (existsSync(files.apk)) {
+  for (const [path, check] of [
+    [files.apk, apkProblems],
+    [files.androidPage, pageProblems],
+    [files.windowsPage, pageProblems],
+  ]) {
+    if (!existsSync(path)) {
+      continue;
+    }
     let entries;
     try {
-      entries = zipEntries(readFileSync(files.apk));
+      entries = zipEntries(readFileSync(path));
     } catch (error) {
-      problems.push(`${files.apk}: ${error.message}`);
+      problems.push(`${path}: ${error.message}`);
     }
-    for (const problem of entries ? apkProblems(entries) : []) {
-      problems.push(`${files.apk}: ${problem}`);
+    for (const problem of entries ? check(entries) : []) {
+      problems.push(`${path}: ${problem}`);
     }
   }
   return problems;

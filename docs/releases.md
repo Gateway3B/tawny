@@ -60,7 +60,10 @@ workflow runs on the tag.
    `target/device-backend/` through `[bundle] resources` in `Dioxus.toml`.
    The Android bundle starts from a fresh Gradle project (dx's reused one
    patched the APK in place, 35 MB of dead space and every earlier build's
-   scripts inside). Neither bundle fails without its backend, so the script
+   scripts inside). Before each bundle the script also empties
+   `target/dx/tawny/release/web-hosted`, where dx keeps the pages of earlier
+   builds and packs them all: the build of 2026-12-20 held twelve, in the APK
+   and in the installer. Neither bundle fails without its backend, so the script
    checks both:
    0.1.7 and earlier shipped without one, and "On this device" told every
    install that the build had none.
@@ -77,8 +80,8 @@ workflow runs on the tag.
    ```
 
    It first runs `scripts/release-check.mjs`, which refuses a folder with a
-   file missing or an APK without `lib/<abi>/libtawny_backend.so` beside
-   each `libmain.so`. Then it signs both files, creates the draft release
+   file missing, an APK without `lib/<abi>/libtawny_backend.so` beside
+   each `libmain.so`, or an APK or page archive with more than one page. Then it signs both files, creates the draft release
    `v<x.y.z>` on that commit with the files, their signatures, the setup `.exe` and `latest.json`,
    checks they are all there, and only then publishes it as the latest
    release, which is when apps see it. It refuses a version that is not

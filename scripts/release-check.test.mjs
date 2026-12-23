@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { apkProblems, releaseProblems, zipEntries } from "./release-check.mjs";
+import { apkProblems, pageProblems, releaseProblems, zipEntries } from "./release-check.mjs";
 
 const WWW = "assets/www/index.html";
+const WASM = "assets/www/assets/tawny_bg-dxh1.wasm";
 
 /** A zip of empty, stored files: enough for the central directory. */
 function zip(names, comment = "") {
@@ -49,7 +50,7 @@ test("refuses what is not a zip", () => {
 
 test("an APK needs the backend beside the app for each ABI", () => {
   assert.deepEqual(
-    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so", WWW]),
+    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so", WWW, WASM]),
     [],
   );
   assert.match(
@@ -58,6 +59,7 @@ test("an APK needs the backend beside the app for each ABI", () => {
   );
   const problems = apkProblems([
     WWW,
+    WASM,
     "lib/arm64-v8a/libmain.so",
     "lib/arm64-v8a/libtawny_backend.so",
     "lib/x86_64/libmain.so",
@@ -66,28 +68,45 @@ test("an APK needs the backend beside the app for each ABI", () => {
   assert.match(problems[0], /lib\/x86_64\/libtawny_backend\.so/);
   // 0.1.7's APK: Chaquopy's libraries and the app, no backend.
   assert.equal(
-    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libpython3.13.so", WWW]).length,
+    apkProblems(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libpython3.13.so", WWW, WASM]).length,
     1,
   );
 });
 
-test("a release folder needs all five files and a complete APK", () => {
+test("a release holds one page, not every earlier build's", () => {
+  const app = ["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so", WWW];
+  assert.match(apkProblems([...app, WASM, "assets/www/assets/tawny_bg-dxh2.wasm"])[0], /2 wasm/);
+  assert.match(apkProblems(app)[0], /0 wasm/);
+  // A library's own wasm outside the page is not the page's business.
+  assert.deepEqual(apkProblems([...app, WASM, "assets/other.wasm"]), []);
+  assert.deepEqual(pageProblems(["index.html", "assets/tawny_bg-dxh1.wasm"]), []);
+  // The brotli copy beside it is the same page.
+  assert.deepEqual(pageProblems(["assets/a.wasm", "assets/a.wasm.br"]), []);
+});
+
+test("a release folder needs all five files, a complete APK and one page each", () => {
   const folder = mkdtempSync(join(tmpdir(), "tawny-release-"));
   try {
     assert.equal(releaseProblems("1.2.3", folder).length, 5);
     writeFileSync(join(folder, "Tawny_1.2.3_x64-setup.exe"), "");
     writeFileSync(join(folder, "Tawny_1.2.3_x64-setup.zip"), "");
-    writeFileSync(join(folder, "Tawny_1.2.3_page-android.zip"), "");
-    writeFileSync(join(folder, "Tawny_1.2.3_page-windows.zip"), "");
-    writeFileSync(join(folder, "Tawny_1.2.3.apk"), zip(["lib/arm64-v8a/libmain.so", WWW]));
+    const page = ["index.html", "assets/tawny_bg-dxh1.wasm"];
+    writeFileSync(join(folder, "Tawny_1.2.3_page-android.zip"), zip(page));
+    writeFileSync(join(folder, "Tawny_1.2.3_page-windows.zip"), zip(page));
+    writeFileSync(join(folder, "Tawny_1.2.3.apk"), zip(["lib/arm64-v8a/libmain.so", WWW, WASM]));
     const problems = releaseProblems("1.2.3", folder);
     assert.equal(problems.length, 1);
     assert.match(problems[0], /libtawny_backend\.so/);
     writeFileSync(
       join(folder, "Tawny_1.2.3.apk"),
-      zip(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so", WWW]),
+      zip(["lib/arm64-v8a/libmain.so", "lib/arm64-v8a/libtawny_backend.so", WWW, WASM]),
     );
     assert.deepEqual(releaseProblems("1.2.3", folder), []);
+    writeFileSync(
+      join(folder, "Tawny_1.2.3_page-windows.zip"),
+      zip([...page, "assets/tawny_bg-dxh2.wasm"]),
+    );
+    assert.match(releaseProblems("1.2.3", folder)[0], /page-windows\.zip: it holds 2 wasm/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

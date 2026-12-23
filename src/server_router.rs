@@ -7,13 +7,13 @@
 
 use std::sync::Arc;
 
-use axum_session::{SessionConfig, SessionLayer, SessionStore};
+use axum_session::{SessionConfig, SessionStore};
 use axum_session_auth::AuthConfig;
 use dioxus::server::axum::middleware::{from_fn, from_fn_with_state};
 use dioxus::server::axum::routing::get;
 use dioxus::server::axum::{Extension, Router};
 use dioxus::server::{DioxusRouterExt, FullstackState};
-use g3_auth::{AuthGuard, AuthSessionLayer, require_session};
+use g3_auth::{AuthGuard, AuthSessionLayer, SessionLayer, require_session};
 use surrealdb::engine::any::Any;
 
 use crate::{App, app, auth, health, server, telemetry};

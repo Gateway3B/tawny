@@ -116,8 +116,9 @@ fork's `dx`.
 # On a device or emulator, with the page hot-reloading:
 SERVER_URL=http://127.0.0.1:8085 \
   dx serve --android --hosted --device emulator-5554
-# An installable build with the page bundled:
-dx build --android --hosted --release
+# An installable build with the page bundled (without --target, dx builds for this
+# machine's processor):
+dx build --android --hosted --release --target aarch64-linux-android
 
 # iOS simulator (macOS), the same two ways:
 SERVER_URL=http://127.0.0.1:8085 \

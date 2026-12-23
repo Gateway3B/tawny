@@ -285,7 +285,10 @@ impl g3_auth::AuthUser for AppUser {
 /// that sign in or out.
 pub type SessionContext = g3_auth::SessionContext<AppUser, Any>;
 
-pub type AuthSession = g3_auth::AuthSession<AppUser, Any>;
+/// A request's session, for signing in and out. Not the bare
+/// `g3_auth::AuthSession`, whose sign-in another request of the same browser
+/// could undo.
+pub type AuthSession = g3_auth::RequestSession<AppUser, Any>;
 
 /// Serving and migration use the same account-tracked adapter.
 pub fn session_pool<C: surrealdb::Connection>(
@@ -413,12 +416,9 @@ where
 
     async fn from_request_parts(
         parts: &mut Parts,
-        _state: &S,
+        state: &S,
     ) -> std::result::Result<Self, Self::Rejection> {
-        let auth_session = parts.extensions.get::<AuthSession>().ok_or((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "auth session middleware is missing",
-        ))?;
+        let auth_session = AuthSession::from_request_parts(parts, state).await?;
         auth_session
             .current_user
             .as_ref()
