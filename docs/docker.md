@@ -9,7 +9,7 @@ because Dioxus builds it on the host during development.
 | Service | Development host address | Purpose |
 | --- | --- | --- |
 | `surrealdb` | `http://127.0.0.1:8001` | Persistent library, feed, sync, and cache data |
-| `pot-provider` | `http://127.0.0.1:4416` | Video-bound bgutil PO-token generation |
+| `pot-provider` | `http://127.0.0.1:4421` | Video-bound PO-token generation (bgptp) |
 | `extractor` | `http://127.0.0.1:8090` | yt-dlp, its provider plugin, Node, and the EJS challenge runtime |
 | `tawny` | `http://127.0.0.1:8080` | Production-profile Dioxus full-stack server and web client |
 
@@ -38,7 +38,7 @@ Useful checks:
 ```sh
 docker compose logs -f extractor pot-provider surrealdb
 curl http://127.0.0.1:8090/health
-curl http://127.0.0.1:4416/ping
+curl http://127.0.0.1:4421/ping
 ```
 
 ## Production
@@ -91,7 +91,7 @@ callback variable is omitted, Tawny derives it from a non-loopback public URL.
 ## Deploying from GHCR
 
 The compose file above builds from source, which a home lab has no reason to do.
-`.github/workflows/publish-staging.yml` builds the two images a deployment needs
+`.github/workflows/publish-staging.yml` builds the three images a deployment needs
 and pushes them to GHCR, following the same shape as g3-ui's playground image
 workflow. `compose.prod.yml` pulls them and builds nothing.
 
@@ -129,11 +129,12 @@ that is the server's own setting for where it writes, and it is not worth
 overriding for a container.
 
 Versions are pinned through `.env` defaults (`SURREALDB_VERSION`,
-`YTDLP_VERSION`, and `POT_PROVIDER_VERSION`). Update one pin at a time, rebuild,
-and verify playback before deploying it:
+`YTDLP_VERSION`, and `POT_PROVIDER_COMMIT`). Update one pin at a time, rebuild,
+and verify playback before deploying it. The provider's commit is also in the
+extractor's Dockerfile and `publish-staging.yml`; a test keeps them the same.
 
 ```sh
-docker compose build extractor
+docker compose build pot-provider extractor
 docker compose --profile production build tawny
 docker compose --profile production up -d
 ```

@@ -19,7 +19,8 @@ player.rs ─ resolve_session (playback_resolver.rs)
               │    └─ JNI → LocalStreamsPlugin.kt (android/localstreams)
               │          └─ Chaquopy Python: tawny_local.resolve (yt-dlp)
               │                └─ JS challenges: tawny_jsc → JsSandbox.kt (Android V8)
-              │    tracks re-pointed at the local relay (local_relay.rs, 127.0.0.1)
+              │    the SABR stream, then plain tracks, both through the local
+              │    relay (local_relay.rs, 127.0.0.1)
               └─ otherwise, or on any failure: resolve_playback (the server)
 ```
 
@@ -31,6 +32,11 @@ player.rs ─ resolve_session (playback_resolver.rs)
   each meets the bot check on about half of all videos, rarely the same ones. It tries one byte
   of a client's URLs before handing them out, and answers a `PlaybackSource` in
   the same shape the server's would be.
+- **SABR first.** `visionos` is offered YouTube's own protocol, which
+  `tawny_sabr.py` keeps and the relay plays through `crates/tawny-sabr`
+  ([sabr.md](sabr.md)). The DASH tracks below are what is left when a client
+  offers none (`tv_samsung`) or the stream fails, and are tried with one byte
+  only then.
 - **Byte ranges.** yt-dlp drops the init and index ranges a DASH manifest
   needs. `tawny_local.py` keeps the player responses yt-dlp parsed and joins
   each format to its layout by itag and exact size: dubbed audio tracks share
@@ -59,9 +65,9 @@ player.rs ─ resolve_session (playback_resolver.rs)
   resolve is still running join it, as the server's do, rather than running
   yt-dlp again.
 - **Skipped where it gains nothing.** A stream URL carries the address YouTube
-  issued it to (`ip=`). The phone remembers its own for ten minutes, the server
-  reports its own (`/api/v1/playback-egress`), and while the two match the
-  player asks the server instead. On the same home connection, YouTube sees
+  issued it to (`ip=`). The phone remembers its own for as long as it stays on
+  the same network, the server reports its own (`/api/v1/playback-egress`), and
+  while the two match the player asks the server instead. On the same home connection, YouTube sees
   one client either way, and DASH from a flagged address was refused part way
   through (2026-12-21: about 20 s in, every range 403, until a fresh resolve).
 
@@ -116,7 +122,7 @@ EOF
 LibreTube resolves on the phone with NewPipeExtractor (Java), which deciphers
 signatures with Rhino, gets PO tokens by running BotGuard in a hidden WebView,
 and plays through ExoPlayer. Its fork mostly plays through SABR, YouTube's
-stateful streaming protocol, with its own Kotlin client. That suits a native
-ExoPlayer app. Tawny plays in a WebView with Shaka and already speaks yt-dlp's
+stateful streaming protocol, with its own Kotlin client feeding ExoPlayer.
+Tawny speaks SABR too, in Rust ([sabr.md](sabr.md)). Tawny plays in a WebView with Shaka and already speaks yt-dlp's
 output on the server, so running yt-dlp on the phone reuses the path the
 server has proven and keeps the app free of GPL code.

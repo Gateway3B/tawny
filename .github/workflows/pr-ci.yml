@@ -127,6 +127,13 @@ jobs:
         if: matrix.test
         run: cargo test --locked --offline ${{ matrix.cargo-args }}
 
+      # A crate of its own, which the commands above leave out.
+      - name: Lint and test the SABR client
+        if: matrix.profile == 'server'
+        run: |
+          cargo clippy --locked --offline -p tawny-sabr --all-targets --no-deps -- -D warnings
+          cargo test --locked --offline -p tawny-sabr
+
   ios:
     # The Linux matrix above builds `mobile` for the host, so code behind
     # `target_os = "ios"` (and the iOS halves of the g3 crates) is never

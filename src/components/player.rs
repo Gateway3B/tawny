@@ -1738,13 +1738,9 @@ fn source_is_transportable(source: &PlaybackSource) -> bool {
     }
     match source.protocol {
         PlaybackProtocol::Hls | PlaybackProtocol::Dash | PlaybackProtocol::Progressive => true,
-        PlaybackProtocol::Sabr => {
-            !source.tracks.is_empty()
-                || source
-                    .mime_type
-                    .as_deref()
-                    .is_some_and(|mime| mime.contains("dash+xml") || mime.contains("mpegurl"))
-        }
+        // Always as tracks: whoever hands it out speaks SABR to YouTube and
+        // byte ranges to the player (`crate::sabr`).
+        PlaybackProtocol::Sabr => !source.tracks.is_empty(),
         PlaybackProtocol::EmbedFallback => false,
     }
 }

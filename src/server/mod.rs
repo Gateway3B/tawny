@@ -105,13 +105,15 @@ pub struct AppServerState {
     ytdlp_service_url: Option<String>,
     /// Path to a `yt-dlp` binary used solely to obtain playback stream URLs.
     ytdlp_bin: Option<std::path::PathBuf>,
-    /// Optional bgutil HTTP provider used by yt-dlp for video-bound PO tokens.
+    /// Optional bgptp HTTP provider used by yt-dlp for video-bound PO tokens.
     ytdlp_po_provider_url: Option<String>,
     public_url: String,
     websub_callback_url: Option<String>,
     websub_secret: String,
     proxy_targets: Arc<tokio::sync::RwLock<ProxyTargets>>,
     proxy_counter: Arc<AtomicU64>,
+    /// SABR streams, served through the same proxy. See `crate::sabr`.
+    sabr_streams: crate::sabr::Streams,
     /// Resolved playback, keyed by video id. See [`AppServerState::playback_session`].
     playback_sessions: Arc<std::sync::Mutex<HashMap<String, CachedPlayback>>>,
     sync_lock: Arc<tokio::sync::Mutex<()>>,
@@ -261,10 +263,14 @@ type SharedPlaybackResolve = futures_util::future::Shared<
 
 #[derive(Clone)]
 pub(crate) struct ResolvedPlayback {
-    session: PlaybackSession,
-    /// Whether this is worth handing out again. Only a yt-dlp source is:
-    /// without one the session is either the embed or extractor URLs that stop
-    /// serving part way through, and a later ask deserves a fresh attempt.
+    /// Sources with addresses of their own, best first.
+    sources: Vec<PlaybackSource>,
+    /// The video's SABR stream. A new one is started from it per hand-out:
+    /// two players sharing one would pull it back and forth.
+    sabr: Option<Arc<tawny_sabr::Source>>,
+    fallback_url: String,
+    /// Whether this is worth handing out again. A source known to stop
+    /// serving part way through is not: a later ask deserves a fresh attempt.
     reusable: bool,
 }
 
@@ -752,6 +758,7 @@ impl AppServerState {
             websub_secret,
             proxy_targets: Arc::new(tokio::sync::RwLock::new(ProxyTargets::default())),
             proxy_counter: Arc::new(AtomicU64::new(1)),
+            sabr_streams: crate::sabr::Streams::default(),
             playback_sessions: Arc::new(std::sync::Mutex::new(HashMap::new())),
             sync_lock: Arc::new(tokio::sync::Mutex::new(())),
             search_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -1412,12 +1419,12 @@ mod tests {
         );
         // Through the provider first, then the same tokenless clients for a
         // bot check.
-        let provided = ytdlp_client_attempts(Some("http://127.0.0.1:4416"));
+        let provided = ytdlp_client_attempts(Some("http://127.0.0.1:4421"));
         assert_eq!(
             provided[0],
             vec![
                 "--extractor-args",
-                "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416",
+                "youtubepot-bghttp:base_url=http://127.0.0.1:4421",
                 "--extractor-args",
                 "youtube:player_client=mweb",
             ]

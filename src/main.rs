@@ -39,6 +39,9 @@ mod local_relay;
 #[cfg(target_os = "android")]
 mod local_streams;
 
+#[cfg(any(feature = "server", target_os = "android"))]
+mod sabr;
+
 mod models;
 
 mod playback_resolver;

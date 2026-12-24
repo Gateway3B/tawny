@@ -94,6 +94,9 @@ function harness(fetch, userAgent = "") {
   const hooks = { load: null };
   const manifests = new Map();
   const delays = [];
+  // What the harness answers with; `onDelay`, set by a test, runs whenever
+  // the transport waits.
+  const handle = { onDelay: null };
   class Player extends Events {
     static isBrowserSupported = () => true;
     constructor() {
@@ -167,6 +170,7 @@ function harness(fetch, userAgent = "") {
     HTMLMediaElement: { HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3 },
     setTimeout(resolve, delay) {
       delays.push(delay);
+      handle.onDelay?.();
       resolve();
     },
   });
@@ -176,10 +180,11 @@ function harness(fetch, userAgent = "") {
     document.visibilityState = "visible";
     document.dispatchEvent({ type: "visibilitychange" });
   };
-  const settle = async () => {
-    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  const settle = async (turns = 20) => {
+    for (let i = 0; i < turns; i++) await new Promise(setImmediate);
   };
-  return {
+  return Object.assign(handle, {
+    window,
     document,
     video,
     players,
@@ -191,7 +196,7 @@ function harness(fetch, userAgent = "") {
     settle,
     clock,
     intervals,
-  };
+  });
 }
 
 test("live HLS prefers the HD audio ladder before loading on every platform", async () => {
@@ -889,4 +894,241 @@ test("auto quality steps down when the decoder drops frames, though nothing stal
   assert.equal(player.selections.at(-1)[1], true);
   assert.ok(h.transport.events.some((event) => event.phase === "frames-dropped"));
   await h.transport.detach(h.video);
+});
+
+const LADDER = [1080, 720, 480, 360].map((height, index) => ({
+  id: index + 1,
+  width: Math.round((height * 16) / 9),
+  height,
+  audioId: 1,
+  language: "en",
+  bandwidth: height * 4000,
+}));
+
+/// A player on `LADDER` with a full buffer, and a clock to play or freeze it.
+async function playing(options = {}) {
+  const h = harness(async () => ({ ok: true, json: async () => session("renewed") }));
+  h.hooks.load = () => {
+    h.players.at(-1).variants = LADDER;
+  };
+  h.video.buffered = { length: 1, start: () => 0, end: () => h.video.currentTime + 30 };
+  await h.transport.attach(h.video, session(), {
+    videoId: "video",
+    refreshUrl: "/renew",
+    ...options,
+  });
+  h.video.paused = false;
+  h.video.seeking = false;
+  h.video.readyState = 4;
+  const run = (seconds, advance) => {
+    for (let i = 0; i < seconds * 2; i++) {
+      h.clock.now += 500;
+      h.video.currentTime += advance ? 0.5 : 0;
+      for (const check of h.intervals) check();
+    }
+  };
+  return Object.assign(h, {
+    play: (seconds) => run(seconds, true),
+    freeze: (seconds) => run(seconds, false),
+  });
+}
+
+test("auto quality climbs back once playback has been smooth again", async () => {
+  const h = await playing();
+  const selected = () => h.players[0].selections.at(-1);
+  h.play(20);
+  h.freeze(3);
+  assert.equal(selected()[0].height, 720);
+  h.play(20);
+  assert.equal(selected()[0].height, 720, "not at once");
+  h.play(10);
+  assert.equal(selected()[0].height, 1080);
+  // What is already buffered keeps playing while the better picture loads.
+  assert.deepEqual([...selected().slice(1)], [true, 10]);
+  assert.equal(h.transport.events.at(-1).phase, "quality-up");
+  const climbed = h.players[0].selections.length;
+  h.play(120);
+  assert.equal(h.players[0].selections.length, climbed, "never past the screen's own height");
+  await h.transport.detach(h.video);
+});
+
+test("a climb that stalls again waits longer before the next", async () => {
+  const h = await playing();
+  const height = () => h.players[0].selections.at(-1)[0].height;
+  h.play(20);
+  h.freeze(3);
+  h.play(30);
+  assert.equal(height(), 1080);
+  h.freeze(3);
+  assert.equal(height(), 720);
+  h.play(30);
+  assert.equal(height(), 720);
+  h.play(25);
+  assert.equal(height(), 1080);
+  await h.transport.detach(h.video);
+});
+
+test("auto quality does not climb on a thin buffer or behind a dark screen", async () => {
+  const h = await playing();
+  const height = () => h.players[0].selections.at(-1)[0].height;
+  h.play(20);
+  h.freeze(3);
+  h.video.buffered.end = () => h.video.currentTime + 5;
+  h.play(60);
+  assert.equal(height(), 720);
+  h.document.visibilityState = "hidden";
+  h.video.buffered.end = () => h.video.currentTime + 30;
+  h.play(60);
+  assert.equal(height(), 720);
+  h.document.visibilityState = "visible";
+  h.play(1);
+  assert.equal(height(), 1080);
+  await h.transport.detach(h.video);
+});
+
+test("a quality picked by hand survives a renewed session, and auto takes it back", async () => {
+  const h = await playing();
+  h.transport.setQuality(h.video, 480);
+  h.fail();
+  await h.settle();
+  assert.equal(h.players.length, 2);
+  assert.equal(h.transport.qualityState(h.video).selectedHeight, 480);
+  assert.equal(h.players[1].selections.at(-1)[0].height, 480);
+  h.transport.setQuality(h.video, null);
+  h.fail();
+  await h.settle();
+  assert.equal(h.transport.qualityState(h.video).auto, true);
+  await h.transport.detach(h.video);
+});
+
+test("a stall at a quality picked by hand reloads there rather than stepping down", async () => {
+  const h = await playing();
+  h.transport.setQuality(h.video, 1080);
+  const selected = h.players[0].selections.length;
+  h.play(10);
+  h.freeze(5);
+  assert.equal(h.players.length, 1);
+  h.freeze(6);
+  await h.settle();
+  assert.equal(h.players[0].selections.length, selected);
+  assert.equal(h.players.length, 2);
+  assert.equal(h.transport.qualityState(h.video).selectedHeight, 1080);
+  await h.transport.detach(h.video);
+});
+
+/// Shaka's preloading, on the harness's players.
+function preloading(h, { fails = false } = {}) {
+  const loads = [];
+  h.window.shaka.Player.prototype.preload = async function (uri, start) {
+    const manager = {
+      start,
+      waitForFinish: () => (fails ? Promise.reject(new Error("refused")) : Promise.resolve()),
+    };
+    this.load = async (loaded, at) => {
+      loads.push({ loaded, at, wasAt: h.video.currentTime });
+      this.variants = LADDER;
+    };
+    return manager;
+  };
+  return loads;
+}
+
+test("a renewed session loads while the old one plays out its buffer", async () => {
+  const h = await playing();
+  const loads = preloading(h);
+  h.onDelay = () => {
+    if (!h.players[0].destroyed) h.video.currentTime += 0.05;
+  };
+  h.video.currentTime = 100;
+  h.fail();
+  await h.settle(400);
+  assert.equal(loads.length, 1);
+  // Loaded eight seconds ahead, and taken up when the playhead got there.
+  assert.equal(loads[0].loaded.start, 108);
+  assert.ok(Math.abs(loads[0].wasAt - 108) < 0.2, String(loads[0].wasAt));
+  assert.equal(h.players[0].destroyed, true);
+  assert.ok(h.transport.events.some((event) => event.phase === "handing-over"));
+  await h.transport.detach(h.video);
+});
+
+test("a replacement that cannot be preloaded, or a clock already stopped, loads plainly", async () => {
+  for (const [fails, moves] of [
+    [true, true],
+    [false, false],
+  ]) {
+    const h = await playing();
+    const loads = preloading(h, { fails });
+    h.onDelay = () => {
+      if (moves && !h.players[0].destroyed) h.video.currentTime += 0.05;
+    };
+    h.video.currentTime = 100;
+    h.fail();
+    await h.settle(400);
+    assert.equal(h.transport.events.at(-1).phase, "playing", `fails: ${fails}`);
+    assert.equal(h.players[0].destroyed, true);
+    // A stopped clock still takes the loaded stream, at once.
+    assert.equal(loads.length, fails ? 0 : 1);
+    assert.ok(h.video.currentTime < 101, String(h.video.currentTime));
+    await h.transport.detach(h.video);
+  }
+});
+
+test("a refusal from a SABR track renews the session without retrying it first", async () => {
+  for (const [protocol, retried] of [
+    ["Sabr", 0],
+    ["Dash", 1],
+  ]) {
+    const h = harness(async () => ({ ok: true, json: async () => session("renewed") }));
+    const first = session();
+    first.primary.protocol = protocol;
+    await h.transport.attach(h.video, first, { videoId: "video", refreshUrl: "/renew" });
+    h.players[0].dispatchEvent({
+      type: "error",
+      detail: { severity: 2, category: 1, code: 1001, data: ["https://media.example/a", 403] },
+    });
+    await h.settle();
+    const phases = h.transport.events.map((event) => event.phase);
+    assert.equal(phases.filter((phase) => phase === "retrying-stream").length, retried, protocol);
+    assert.equal(h.players.length, retried ? 1 : 2, protocol);
+    await h.transport.detach(h.video);
+  }
+});
+
+test("a full buffer that runs dry renews the session before anything stalls", async () => {
+  const h = await playing();
+  let ahead = 38;
+  h.video.buffered.end = () => h.video.currentTime + ahead;
+  const drain = (to) => {
+    for (; ahead > to; ahead -= 1) h.play(1);
+  };
+  h.play(10);
+  drain(16);
+  assert.equal(h.players.length, 1, "a normal dip");
+  drain(13);
+  await h.settle(60);
+  assert.equal(h.players.length, 2);
+  assert.match(h.players[1].manifest, /renewed/);
+  const phases = h.transport.events.map((event) => event.phase);
+  assert.ok(phases.includes("running-low"));
+  assert.ok(!phases.includes("quality-down"));
+  await h.transport.detach(h.video);
+});
+
+test("a buffer that is low for a reason of its own is left alone", async () => {
+  for (const reason of ["never full", "seek", "quality", "the end", "paused"]) {
+    const h = await playing();
+    let ahead = reason === "never full" ? 14 : 38;
+    h.video.buffered.end = () => h.video.currentTime + ahead;
+    h.play(10);
+    if (reason === "seek") h.video.dispatchEvent({ type: "seeking" });
+    if (reason === "quality") h.transport.setQuality(h.video, 720);
+    if (reason === "the end") h.video.duration = h.video.currentTime + 12;
+    if (reason === "paused") h.video.paused = true;
+    ahead = 12;
+    if (reason === "paused") h.freeze(8);
+    else h.play(8);
+    await h.settle();
+    assert.equal(h.players.length, 1, reason);
+    await h.transport.detach(h.video);
+  }
 });

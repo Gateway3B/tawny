@@ -13,6 +13,7 @@
 
 use std::{
     collections::HashMap,
+    net::{IpAddr, UdpSocket},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -46,21 +47,40 @@ type Resolving = Shared<BoxFuture<'static, Result<PlaybackSession, String>>>;
 /// server has always shared one.
 static RESOLVING: OnceLock<Mutex<HashMap<String, Resolving>>> = OnceLock::new();
 
-/// The address YouTube issued this phone's last stream URLs to, and when.
-static EGRESS: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+/// The address YouTube issued this phone's last stream URLs to.
+static EGRESS: Mutex<Option<Egress>> = Mutex::new(None);
 
-/// How long the phone's address is trusted. Leaving home changes it; past
-/// this the next video resolves here again and finds out.
-const EGRESS_LIFETIME: Duration = Duration::from_secs(10 * 60);
+struct Egress {
+    seen: Instant,
+    /// The phone's own address on the network it was seen from.
+    network: IpAddr,
+    address: String,
+}
+
+/// How long the phone's address is trusted while its network stays the same.
+/// Only a resolve on the phone learns it, and while it matches the server's
+/// there are none: at ten minutes, one video in every ten minutes at home was
+/// resolved here again just to find out.
+const EGRESS_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// The address this phone has on the network its traffic leaves by. Leaving
+/// home, or turning a VPN on, changes it. Connecting a UDP socket only picks
+/// the route: nothing is sent.
+fn network() -> Option<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
 
 /// Where this phone's streams come from, as YouTube sees it, while known.
 pub fn egress() -> Option<String> {
+    let network = network()?;
     EGRESS
         .lock()
         .ok()?
         .as_ref()
-        .filter(|(seen, _)| seen.elapsed() < EGRESS_LIFETIME)
-        .map(|(_, address)| address.clone())
+        .filter(|egress| egress.network == network && egress.seen.elapsed() < EGRESS_LIFETIME)
+        .map(|egress| egress.address.clone())
 }
 
 /// A session for `video_id` resolved on this phone. `fresh` skips the one held
@@ -118,21 +138,26 @@ async fn resolve_now(video_id: &str) -> Result<PlaybackSession, String> {
         .map_err(|_| "Resolving on this device took too long".to_string())?
         .map_err(|_| "Resolving on this device stopped".to_string())??;
 
-    let source = match serde_json::from_str::<Answer>(&answer)
+    let Resolved { source, sabr } = match serde_json::from_str::<Answer>(&answer)
         .map_err(|error| format!("The device resolver answered something unreadable: {error}"))?
     {
-        Answer::Source(source) => source,
+        Answer::Source(resolved) => resolved,
         Answer::Error(error) => return Err(error),
     };
     if let Some(address) = source
         .tracks
         .iter()
         .find_map(|track| crate::models::stream_egress(&track.url))
+        && let Some(network) = network()
         && let Ok(mut egress) = EGRESS.lock()
     {
-        *egress = Some((Instant::now(), address));
+        *egress = Some(Egress {
+            seen: Instant::now(),
+            network,
+            address,
+        });
     }
-    let session = through_relay(video_id, source)?;
+    let session = through_relay(video_id, source, serde_json::from_value(sabr).ok())?;
     if let Ok(mut held) = sessions.lock() {
         held.retain(|_, (resolved, _)| resolved.elapsed() < SESSION_LIFETIME);
         held.insert(video_id.to_string(), (Instant::now(), session.clone()));
@@ -143,14 +168,33 @@ async fn resolve_now(video_id: &str) -> Result<PlaybackSession, String> {
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Answer {
-    Source(PlaybackSource),
+    Source(Resolved),
     Error(String),
+}
+
+#[derive(Deserialize)]
+struct Resolved {
+    #[serde(flatten)]
+    source: PlaybackSource,
+    /// The video's SABR stream. Kept as it came: details that cannot be read
+    /// cost SABR, not the video.
+    #[serde(default)]
+    sabr: serde_json::Value,
 }
 
 /// Point every track at the local relay, which fetches it with the headers it
 /// was resolved with. The player then sees an ordinary header-less source.
-fn through_relay(video_id: &str, mut source: PlaybackSource) -> Result<PlaybackSession, String> {
+/// The relay's SABR stream comes first when the video has one, and the plain
+/// tracks are what is left if it fails.
+fn through_relay(
+    video_id: &str,
+    mut source: PlaybackSource,
+    sabr: Option<tawny_sabr::Source>,
+) -> Result<PlaybackSession, String> {
     let relay = local_relay::relay()?;
+    let sabr = sabr
+        .and_then(|sabr| crate::sabr::playable(vec![sabr]))
+        .and_then(|sabr| relay.register_sabr(&sabr).ok());
     for track in &mut source.tracks {
         let headers = std::mem::take(&mut track.request_headers);
         track.url = relay.register(std::mem::take(&mut track.url), headers);
@@ -159,9 +203,13 @@ fn through_relay(video_id: &str, mut source: PlaybackSource) -> Result<PlaybackS
         source.url = first.url.clone();
     }
     source.request_headers.clear();
+    let (primary, alternatives) = match sabr {
+        Some(sabr) => (sabr, vec![source]),
+        None => (source, Vec::new()),
+    };
     Ok(PlaybackSession {
-        primary: source,
-        alternatives: Vec::new(),
+        primary,
+        alternatives,
         fallback_url: format!(
             "https://www.youtube-nocookie.com/embed/{video_id}?enablejsapi=1&autoplay=1&playsinline=1"
         ),

@@ -7,7 +7,7 @@ name: tawny
 # compose.yml rather than in a deploy/ directory, matching the other apps in
 # this stack; g3-ui still keeps its equivalent under deploy/.
 #
-# The difference from compose.yml is that nothing is built here: both images
+# The difference from compose.yml is that nothing is built here: Tawny's images
 # come from GHCR, published by .github/workflows/publish-staging.yml. A host
 # running this needs no Rust toolchain, no Node, and no copy of the source.
 #
@@ -68,15 +68,17 @@ services:
     restart: unless-stopped
 
   pot-provider:
-    image: brainicism/bgutil-ytdlp-pot-provider:${POT_PROVIDER_VERSION:-2.0.2}
+    # grqz/yt-dlp-bgptp at the commit publish-staging.yml pins. It moves with
+    # the extractor, whose plugin is its other half.
+    image: ghcr.io/gateway3b/tawny-pot-provider:${TAWNY_IMAGE_TAG:-latest}
     container_name: tawny-pot-provider
-    init: true
+    pull_policy: always
     healthcheck:
       test:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:4416/ping').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        - "fetch('http://127.0.0.1:4421/ping').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
       interval: 10s
       timeout: 4s
       start_period: 10s
@@ -91,7 +93,7 @@ services:
     container_name: tawny-extractor
     pull_policy: always
     environment:
-      PO_TOKEN_PROVIDER_URL: http://pot-provider:4416
+      PO_TOKEN_PROVIDER_URL: http://pot-provider:4421
       MAX_CONCURRENT_EXTRACTIONS: ${YTDLP_CONCURRENCY:-2}
     init: true
     depends_on:

@@ -165,17 +165,23 @@
 
   /// What the background watchdog does with one sample of the player: resume
   /// a pause nobody asked for, nudge a clock that stopped with data buffered,
-  /// or nothing. Only for the Android app with the screen off or another app in
-  /// front, where the page is still visible to Chromium but nobody can reach
-  /// the controls: a truly hidden page is the pause listener's business, and
+  /// or nothing. Only for the Android app with the page still visible to
+  /// Chromium: a truly hidden page is the pause listener's business, and
   /// Chromium refuses a hidden video anyway.
+  ///
+  /// A pause is resumed there whether or not the page looks backgrounded. Some
+  /// phones never say so (a OnePlus, on a host without the background mark),
+  /// and the intent already tells a viewer's pause from any other. The nudge
+  /// does need nobody watching: in the foreground a stopped clock is the
+  /// transport's to deal with.
   function backgroundRecovery(sample) {
-    if (!sample.unfocusedVisible || !sample.intent || sample.ended || sample.busy) return null;
+    if (!sample.intent || sample.ended || sample.busy) return null;
     if (sample.kicks >= BACKGROUND_MAX_KICKS || !sample.hasMetadata) return null;
     if (sample.paused) {
+      if (!sample.unfocusedVisible && !sample.androidApp) return null;
       return sample.stalledFor >= BACKGROUND_PAUSE_RESUME_SECONDS ? "play" : null;
     }
-    if (sample.seeking) return null;
+    if (!sample.unfocusedVisible || sample.seeking) return null;
     if (
       sample.stalledFor >= BACKGROUND_STUCK_SECONDS &&
       sample.bufferedAhead >= BACKGROUND_STUCK_BUFFER_SECONDS
@@ -675,6 +681,13 @@
       // transient Activity pause.
       video.__g3PlaybackIntent = playbackIntent;
     }
+
+    /// Whether the phone should count this video as playing: it is, or it is
+    /// about to be. Until it has started, `playbackIntent` is false only
+    /// because nothing has played yet. Reported as a pause, that switched off
+    /// what keeps the video going in the background just as it began, so a
+    /// screen turned off around then paused it.
+    const wantsPlayback = () => playbackIntent || starting;
 
     function beginPipTransition() {
       pipTransition = true;
@@ -1847,7 +1860,11 @@
       // Native PiP controls write their intent directly onto the media
       // element before pausing. Read it first so an explicit PiP Pause is not
       // immediately undone by lifecycle recovery.
-      if (video.__g3PlaybackIntent === false) playbackIntent = false;
+      if (video.__g3PlaybackIntent === false) {
+        // It had been asked to play, so this Pause ends the start as well.
+        if (playbackIntent && starting) setStarting(false);
+        playbackIntent = false;
+      }
       if (playbackIntent) {
         // Shaka can briefly pause the media element while recovering a range
         // request or rebuilding a SourceBuffer. That is not a user Pause, so
@@ -1858,6 +1875,7 @@
         }
         return;
       }
+      if (wantsPlayback()) return;
       root.querySelector("[data-player-native-playback-stop]")?.click();
     });
     // A headset button or the lock screen pauses the element directly, and
@@ -1955,7 +1973,7 @@
     // a seek or speed change has to be reported too. Uses the intent rather
     // than `paused`, which Shaka flips briefly while buffering a seek.
     const reportPlaybackState = () => {
-      const bridge = playbackIntent
+      const bridge = wantsPlayback()
         ? "[data-player-native-playback-start]"
         : "[data-player-native-playback-stop]";
       root.querySelector(bridge)?.click();
@@ -2011,6 +2029,9 @@
         document.visibilityState === "visible" && playerBackgrounded(document);
       const action = backgroundRecovery({
         unfocusedVisible,
+        androidApp:
+          document.visibilityState === "visible" &&
+          document.documentElement?.dataset?.androidApp === "true",
         intent: playbackIntent,
         ended: video.ended,
         busy: starting || scrubbing || pipTransition,

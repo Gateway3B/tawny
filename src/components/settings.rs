@@ -293,12 +293,12 @@ pub fn SettingsPage() -> Element {
                             Item {
                                 wrap: true,
                                 start: rsx! { ShieldCheck { size: 19 } },
-                                label: "Adjust quality automatically",
-                                description: "Prefer streams that adapt to your internet connection",
+                                label: "Stream the way YouTube does",
+                                description: "Uses YouTube's own protocol, SABR. Turn off if videos will not play.",
                                 end: rsx! {
                                     Toggle {
                                         checked: prefer_sabr,
-                                        aria_label: "Adjust quality automatically",
+                                        aria_label: "Stream the way YouTube does",
                                         onchange: move |enabled| app_state.settings.write().prefer_sabr = enabled,
                                     }
                                 },

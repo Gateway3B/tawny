@@ -3,6 +3,10 @@
 
   const runtimes = new WeakMap();
   const resumePositions = new Map();
+  // The quality the viewer picked by hand, by video. It outlives the runtime:
+  // a renewed session or a remounted element used to go back to auto quality,
+  // mid-video and without a word.
+  const chosenHeights = new Map();
   const transportEvents = [];
   let nextGeneration = 1;
 
@@ -282,7 +286,6 @@
     if (source.protocol === "Dash" || mime.includes("dash+xml")) return "dash";
     if (source.protocol === "Hls" || mime.includes("mpegurl")) return "hls";
     if (source.protocol === "Progressive") return "progressive";
-    if (source.protocol === "Sabr" && window.TawnySabrAdapter) return "sabr";
     return "unsupported";
   }
 
@@ -424,15 +427,30 @@
     }
   }
 
+  function audioLanguageOf(options) {
+    return String(options?.preferredAudioLanguage || "en").trim() || "en";
+  }
+
+  /// What Shaka is to load for a source: its own manifest, or the one written
+  /// here for a set of tracks.
+  function manifestOf(source, kind, audioOnly) {
+    if (kind !== "generated-dash") {
+      return { uri: source.url, mime: source.mime_type || undefined, objectUrl: null };
+    }
+    const manifest = generatedDash(source, audioOnly);
+    const objectUrl = URL.createObjectURL(new Blob([manifest], { type: "application/dash+xml" }));
+    return { uri: objectUrl, mime: "application/dash+xml", objectUrl };
+  }
+
   async function loadShaka(video, source, runtime, kind, startTime, options) {
     if (!window.shaka || !window.shaka.Player.isBrowserSupported()) {
       throw new Error("Media Source playback is unavailable");
     }
-    const player = new window.shaka.Player();
+    const prepared = options?.prepared;
+    const player = prepared?.player || new window.shaka.Player();
     runtime.player = player;
     const audioOnly = Boolean(options?.audioOnly);
-    const preferredAudioLanguage = String(options?.preferredAudioLanguage || "en").trim() || "en";
-    configureShaka(player, preferredAudioLanguage, kind);
+    if (!prepared) configureShaka(player, audioLanguageOf(options), kind);
     const pendingRanges = new Map();
     const networking = player.getNetworkingEngine();
     networking.registerRequestFilter((_requestType, request) => {
@@ -484,19 +502,16 @@
     });
     await player.attach(video);
 
-    let uri = source.url;
-    let mime = source.mime_type || undefined;
-    if (kind === "generated-dash") {
-      const manifest = generatedDash(source, Boolean(audioOnly));
-      runtime.objectUrl = URL.createObjectURL(
-        new Blob([manifest], { type: "application/dash+xml" }),
-      );
-      uri = runtime.objectUrl;
-      mime = "application/dash+xml";
+    if (prepared) {
+      runtime.objectUrl = prepared.objectUrl;
+      await player.load(prepared.manager, startTime > 0 ? startTime : null);
+    } else {
+      const { uri, mime, objectUrl } = manifestOf(source, kind, audioOnly);
+      runtime.objectUrl = objectUrl;
+      await player.load(uri, startTime > 0 ? startTime : null, mime);
     }
-    await player.load(uri, startTime > 0 ? startTime : null, mime);
     if (runtime.cancelled) throw new Error("Playback changed");
-    if (!audioOnly) startAutoQuality(video, runtime, options?.autoHeight);
+    if (!audioOnly) startQuality(video, runtime, options);
     player.addEventListener("variantchanged", () => {
       if (!runtime.cancelled) emit(video, "tawnyqualitychange", qualityState(video));
     });
@@ -519,7 +534,10 @@
         const networkCategory = window.shaka.util.Error.Category.NETWORK;
         const isNetworkError = event.detail.category === networkCategory;
         const at = playbackPosition(video);
-        if (isNetworkError && runtime.inPlaceRetries < 3) {
+        // Behind a SABR track, refusals have been waited out already, so one
+        // that gets here is about the session.
+        const sessionOver = source.protocol === "Sabr" && described.httpStatus === 403;
+        if (isNetworkError && !sessionOver && runtime.inPlaceRetries < 3) {
           runtime.inPlaceRetries += 1;
           const retrying = player.retryStreaming(0.25);
           recordTransportEvent({
@@ -545,12 +563,6 @@
     }
     if (kind === "dash" || kind === "hls" || kind === "generated-dash") {
       return loadShaka(video, source, runtime, kind, startTime, options);
-    }
-    if (kind === "sabr") {
-      return window.TawnySabrAdapter.load(video, source, runtime, {
-        ...options,
-        startTime,
-      });
     }
     throw new Error(`Unsupported playback protocol: ${source.protocol}`);
   }
@@ -656,7 +668,10 @@
       recordTransportEvent({ phase: "retrying-session", attempt: attempt + 1, position });
       await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
     }
-    const resumeTime = Math.max(position, playbackPosition(video));
+    const prepared = await prepareReplacement(video, refreshedSession, options, generation);
+    const resumeTime = prepared
+      ? playbackPosition(video)
+      : Math.max(position, playbackPosition(video));
     return loadSources(
       video,
       refreshedSession,
@@ -664,10 +679,107 @@
         ...options,
         startTime: resumeTime,
         refreshAttempts: (options.refreshAttempts || 0) + 1,
+        prepared,
       },
       generation,
       0,
     );
+  }
+
+  /// How far ahead of the playhead a replacement stream starts, which is the
+  /// time it has to load unseen, and the least worth doing it for.
+  const HANDOVER_LEAD_SECONDS = 8;
+  const HANDOVER_MIN_SECONDS = 2;
+  const HANDOVER_POLL_MS = 50;
+  const HANDOVER_LOAD_POLLS = 400;
+  /// A clock still for this many polls has stopped: there is nothing left to
+  /// wait for.
+  const HANDOVER_STILL_POLLS = 10;
+
+  function bufferedAhead(video) {
+    const at = video.currentTime;
+    const ranges = video.buffered;
+    for (let index = 0; index < (ranges?.length || 0); index += 1) {
+      if (ranges.start(index) <= at + 0.25 && at < ranges.end(index)) return ranges.end(index) - at;
+    }
+    return 0;
+  }
+
+  /// Loads a renewed session in a second player while the first one plays out
+  /// what it has buffered, and answers once the playhead reaches where the
+  /// second one starts. A failed stream usually leaves thirty seconds buffered;
+  /// tearing the player down at once threw that away and showed a spinner for
+  /// however long the new stream took. Null when there is nothing to play
+  /// meanwhile, and the replacement is loaded the plain way.
+  async function prepareReplacement(video, session, options, generation) {
+    const lead = Math.min(bufferedAhead(video) - 0.5, HANDOVER_LEAD_SECONDS);
+    const source = normalizePlaybackSource(session?.primary, options);
+    const kind = source ? transportKind(source) : "unsupported";
+    if (
+      video.paused ||
+      lead < HANDOVER_MIN_SECONDS ||
+      startsHidden(options) ||
+      !["dash", "hls", "generated-dash"].includes(kind) ||
+      typeof window.shaka?.Player?.prototype?.preload !== "function"
+    ) {
+      return null;
+    }
+    const from = video.currentTime;
+    const at = from + lead;
+    const player = new window.shaka.Player();
+    let objectUrl = null;
+    const giveUp = async () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      await player.destroy().catch(() => {});
+      return null;
+    };
+    try {
+      configureShaka(player, audioLanguageOf(options), kind);
+      // The first segment is fetched before a quality can be chosen, so aim
+      // Shaka's own first choice at the one that is playing.
+      const height =
+        chosenHeights.get(options.videoId) ||
+        steppedAutoHeight(video, options.videoId) ||
+        autoCeiling();
+      player.configure({
+        abr: { defaultBandwidthEstimate: 1_000_000_000, restrictions: { maxHeight: height } },
+      });
+      const manifest = manifestOf(source, kind, Boolean(options.audioOnly));
+      objectUrl = manifest.objectUrl;
+      const manager = await player.preload(manifest.uri, at, manifest.mime);
+      if (!manager) return giveUp();
+      let loaded = false;
+      let failed = false;
+      manager.waitForFinish().then(
+        () => {
+          loaded = true;
+        },
+        () => {
+          failed = true;
+        },
+      );
+      let last = video.currentTime;
+      let still = 0;
+      for (let poll = 0; poll < HANDOVER_LOAD_POLLS && !failed; poll += 1) {
+        if (playbackChanged(video, generation)) break;
+        const now = video.currentTime;
+        still = now === last ? still + 1 : 0;
+        last = now;
+        const over = still >= HANDOVER_STILL_POLLS || video.paused || now >= at - 0.05;
+        // A seek away: what was loaded is for somewhere else.
+        if (now < from - 1 || now > at + 1) return giveUp();
+        if (over && loaded) {
+          recordTransportEvent({ phase: "handing-over", position: now });
+          return { player, manager, objectUrl };
+        }
+        // Out of buffer with nothing ready is where the plain way starts.
+        if (still >= HANDOVER_STILL_POLLS) return giveUp();
+        await new Promise((resolve) => setTimeout(resolve, HANDOVER_POLL_MS));
+      }
+    } catch (_) {
+      // Any trouble here only costs the head start.
+    }
+    return giveUp();
   }
 
   // Closing the player removes its element, and that can happen while a
@@ -678,8 +790,11 @@
     return video.__tawnyGeneration !== generation || !video.isConnected;
   }
 
-  async function loadSources(video, session, options, generation, startIndex) {
-    if (playbackChanged(video, generation)) throw new Error("Playback changed");
+  async function loadSources(video, session, { prepared, ...options }, generation, startIndex) {
+    if (playbackChanged(video, generation)) {
+      prepared?.player.destroy().catch(() => {});
+      throw new Error("Playback changed");
+    }
     session = normalizePlaybackSession(session, options);
     cancelRestoreWhenVisible(video);
     const hiddenStart = startsHidden(options);
@@ -743,6 +858,7 @@
         await loadOne(video, source, runtime, {
           ...recoveryOptions,
           audioOnly: Boolean(options.audioOnly || hiddenStart),
+          prepared: index === startIndex ? prepared : null,
         });
         video.removeEventListener("error", runtime.errorHandler, true);
         if (playbackChanged(video, generation)) {
@@ -1056,6 +1172,7 @@
     const wanted = primary(language);
     if (state?.active && primary(state.active) === wanted) return true;
     if (!state?.tracks.some((track) => primary(track.language) === wanted)) return false;
+    runtime.wasFull = false;
     runtime.player.selectAudioLanguage(language);
     // Choosing a language picks a variant again; keep the picture as it was.
     const height = runtime.manualQuality ?? runtime.autoHeight;
@@ -1072,7 +1189,9 @@
     const runtime = runtimes.get(video);
     if (!runtime?.player) return false;
     const requested = Number(height);
+    const videoId = runtime.options?.videoId;
     if (height === null || !Number.isFinite(requested)) {
+      if (videoId) chosenHeights.delete(videoId);
       runtime.manualQuality = null;
       startAutoQuality(video, runtime);
       emit(video, "tawnyqualitychange", qualityState(video));
@@ -1080,8 +1199,10 @@
     }
     const selected = pickVariant(runtime, requested);
     if (!selected) return false;
+    if (videoId) chosenHeights.set(videoId, requested);
     runtime.manualQuality = requested;
     runtime.player.configure({ abr: { enabled: false } });
+    runtime.wasFull = false;
     runtime.player.selectVariantTrack(selected, true, 2);
     emit(video, "tawnyqualitychange", qualityState(video));
     return true;
@@ -1121,8 +1242,8 @@
   // while 1080p chosen by hand played fine. Auto quality is therefore ours for
   // a video on demand: the best picture up to the screen's, at least 1080p,
   // stepping down a rung only when playback actually stalls or the decoder
-  // drops pictures. Live streams keep
-  // Shaka's ABR, whose short segments and edge it is built for.
+  // drops pictures, and back up once it has played on without trouble. Live
+  // streams keep Shaka's ABR, whose short segments and edge it is built for.
   const AUTO_MIN_CEILING = 1080;
   const AUTO_MAX_CEILING = 2160;
   /// How long a first picture may take to load before a wait counts as a
@@ -1138,6 +1259,31 @@
   const CLOCK_STOPPED_MS = 1000;
   /// Rungs a stall may step down before the source is reloaded instead.
   const STUCK_STEPS_BEFORE_RELOAD = 2;
+  /// A quality picked by hand is never stepped down, so there a stall only
+  /// has the reload, and is given longer to clear by itself.
+  const CHOSEN_STALL_RELOAD_MS = 8000;
+  /// Playing this long without a stall climbs a rung back. YouTube slows single
+  /// segments, not whole videos: one slow segment used to leave the rest of
+  /// the video a rung lower, though 1080p picked by hand played at once.
+  const CLIMB_AFTER_MS = 25_000;
+  /// A climb that stalls again within this long came too soon, and the next
+  /// waits twice as long, up to the limit.
+  const CLIMB_PROBATION_MS = 60_000;
+  const CLIMB_LIMIT_MS = 5 * 60_000;
+  /// Buffer needed to climb, and how much of it is kept playing at the old
+  /// quality while the new one loads, so the change is not a stall itself.
+  const CLIMB_BUFFER_SECONDS = 15;
+  const CLIMB_KEEP_SECONDS = 10;
+  /// A buffer that was this full and has run down to this little is not being
+  /// refilled: YouTube has gone slow on this set of links. The same segment
+  /// stays slow however often it is asked for, and fresh links play (measured
+  /// 2026-12-21), so the session is renewed while there is still enough left
+  /// to play meanwhile, instead of once it has frozen.
+  const FULL_BUFFER_SECONDS = 25;
+  const LOW_BUFFER_SECONDS = 15;
+  // How long to wait before climbing, by video: a reload must not forget that
+  // the last climbs failed.
+  const climbWaits = new Map();
   /// A decoder that cannot keep up never stalls: the media pipeline keeps the
   /// audio clock and drops or delays pictures instead, so the picture lags
   /// the sound. Over this window, dropping at least this share of frames
@@ -1184,6 +1330,15 @@
     );
   }
 
+  /// The next height up from `current`, never past `limit`, or null at the top.
+  function higherHeight(heights, current, limit) {
+    return (
+      [...heights]
+        .sort((left, right) => left - right)
+        .find((height) => height > current && height <= limit) ?? null
+    );
+  }
+
   function availableHeights(runtime) {
     return Array.from(
       new Set(
@@ -1206,6 +1361,20 @@
     const runtime = runtimes.get(video);
     if (!videoId || !runtime?.stepped || runtime.options?.videoId !== videoId) return null;
     return runtime.manualQuality == null ? runtime.autoHeight : null;
+  }
+
+  /// The quality a newly loaded source starts at: the viewer's own pick for
+  /// this video, or auto.
+  function startQuality(video, runtime, options) {
+    const chosen = chosenHeights.get(options?.videoId);
+    // The new source may offer other heights than the one it was picked on.
+    const height = chosen ? startingHeight(availableHeights(runtime), chosen) : null;
+    const variant = height ? pickVariant(runtime, height) : null;
+    if (!variant) return startAutoQuality(video, runtime, options?.autoHeight);
+    runtime.manualQuality = height;
+    runtime.player.configure({ abr: { enabled: false } });
+    if (!variant.active) runtime.player.selectVariantTrack(variant, false);
+    if (!runtime.player.isLive?.()) watchStalls(video, runtime);
   }
 
   function startAutoQuality(video, runtime, carried) {
@@ -1248,6 +1417,20 @@
     return true;
   }
 
+  function stepUp(video, runtime) {
+    const heights = availableHeights(runtime);
+    const top = startingHeight(heights, autoCeiling());
+    const next = higherHeight(heights, runtime.autoHeight, top);
+    const variant = next ? pickVariant(runtime, next) : null;
+    if (!variant) return false;
+    recordTransportEvent({ phase: "quality-up", from: runtime.autoHeight, to: next });
+    runtime.autoHeight = next;
+    runtime.stepped = next < top;
+    runtime.player.selectVariantTrack(variant, true, CLIMB_KEEP_SECONDS);
+    emit(video, "tawnyqualitychange", qualityState(video));
+    return true;
+  }
+
   // Polled rather than driven by `waiting`: a stall that begins during the
   // grace (the first picture still loading) fires no second event once the
   // grace is over, and would have been waited out forever.
@@ -1275,6 +1458,38 @@
     // had made; only reloading the source got it playing again.
     let stuckSteps = 0;
     let reloaded = false;
+    // Time played since the last trouble, and when the last climb was.
+    let smoothFor = 0;
+    let checkedAt = Date.now();
+    let climbedAt = 0;
+    const watchedId = runtime.options?.videoId || "";
+    const lower = () => {
+      const now = Date.now();
+      smoothFor = 0;
+      if (climbedAt && now - climbedAt < CLIMB_PROBATION_MS) {
+        const waited = climbWaits.get(watchedId) || CLIMB_AFTER_MS;
+        climbWaits.set(watchedId, Math.min(waited * 2, CLIMB_LIMIT_MS));
+      }
+      climbedAt = 0;
+      return stepDown(video, runtime);
+    };
+    // Whether the buffer ran down by itself: not after a seek, nor after a
+    // change of track that emptied it on purpose.
+    const runningLow = (now) => {
+      const ahead = bufferedAhead(video);
+      if (ahead >= FULL_BUFFER_SECONDS) runtime.wasFull = true;
+      return (
+        runtime.wasFull &&
+        ahead < LOW_BUFFER_SECONDS &&
+        now >= quietUntil &&
+        !video.paused &&
+        !video.seeking &&
+        document.visibilityState === "visible" &&
+        // The end of the video empties it too.
+        video.duration - video.currentTime > ahead + 2 &&
+        canRefresh(runtime.options || {})
+      );
+    };
     const reloadInPlace = () => {
       stalledSince = 0;
       if (reloaded) return;
@@ -1290,14 +1505,18 @@
     };
     const settle = () => {
       quietUntil = Date.now() + STALL_GRACE_MS;
+      runtime.wasFull = false;
       stalledSince = 0;
       frames.length = 0;
       movedAt = Date.now();
     };
     video.addEventListener("seeking", settle, { signal });
     const check = () => {
-      if (runtime.cancelled || runtime.manualQuality != null || !runtime.autoHeight) return;
+      const chosen = runtime.manualQuality != null;
+      if (runtime.cancelled || (!chosen && !runtime.autoHeight)) return;
       const now = Date.now();
+      const elapsed = now - checkedAt;
+      checkedAt = now;
       if (!video.paused && video.currentTime > lastTime + 0.2) {
         stuckSteps = 0;
         reloaded = false;
@@ -1315,10 +1534,42 @@
         (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ||
           now - movedAt >= CLOCK_STOPPED_MS) &&
         now >= quietUntil;
+      if (!stuck && !runtime.recovering && runningLow(now)) {
+        runtime.wasFull = false;
+        recordTransportEvent({
+          phase: "running-low",
+          position: playbackPosition(video),
+          height: runtime.manualQuality ?? runtime.autoHeight,
+        });
+        video.dispatchEvent(new Event("error"));
+        return;
+      }
+      if (chosen) {
+        stalledSince = stuck ? stalledSince || now : 0;
+        if (stuck && now - stalledSince >= CHOSEN_STALL_RELOAD_MS) reloadInPlace();
+        return;
+      }
       if (!stuck && droppingFrames(now)) {
         recent.length = 0;
-        if (stepDown(video, runtime)) settle();
+        if (lower()) settle();
         return;
+      }
+      // Behind a dark screen a better picture is only more data.
+      const watched = !video.paused && !pictureUnseen(document);
+      if (stuck) smoothFor = 0;
+      else if (watched) smoothFor += elapsed;
+      if (
+        watched &&
+        smoothFor >= (climbWaits.get(watchedId) || CLIMB_AFTER_MS) &&
+        now >= quietUntil &&
+        bufferedAhead(video) >= CLIMB_BUFFER_SECONDS
+      ) {
+        smoothFor = 0;
+        if (stepUp(video, runtime)) {
+          climbedAt = now;
+          settle();
+          return;
+        }
       }
       if (stuck) {
         stalledSince ||= now;
@@ -1334,7 +1585,7 @@
       }
       recent.length = 0;
       if (stuck) {
-        if (stuckSteps < STUCK_STEPS_BEFORE_RELOAD && stepDown(video, runtime)) {
+        if (stuckSteps < STUCK_STEPS_BEFORE_RELOAD && lower()) {
           stuckSteps += 1;
           settle();
         } else {
@@ -1342,7 +1593,7 @@
         }
         return;
       }
-      if (stepDown(video, runtime)) settle();
+      if (lower()) settle();
       else stalledSince = 0;
     };
     // Only while the picture is playing where someone can see it, and outside

@@ -93,6 +93,7 @@ lint-local:
     npm run lint:web
 
 lint-strict:
+    cargo clippy -p tawny-sabr --all-targets --no-deps -- -D warnings
     cargo clippy --all-targets --no-deps -- -D warnings
     cargo clippy --all-targets --no-default-features --features server --no-deps -- -D warnings
     cargo clippy --all-targets --no-default-features --features mobile --no-deps -- -D warnings
@@ -108,6 +109,7 @@ test-node:
     npm run test:unit
 
 test-rust:
+    cargo nextest run -p tawny-sabr
     cargo nextest run
     cargo nextest run --no-default-features --features server
 
@@ -115,6 +117,7 @@ test: test-node test-rust
 
 test-local:
     npm run test:unit:js
+    cargo nextest run -p tawny-sabr
     cargo nextest run
 
 test-ui:

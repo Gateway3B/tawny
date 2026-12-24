@@ -1,9 +1,10 @@
 name: Publish images
 
 # Follows the same shape as g3-ui's publish-playground-image.yml, with one
-# difference: Tawny needs two images, not one. compose builds the extractor
-# sidecar from docker/extractor, so publishing only the app would leave a
-# pull-only deployment unable to start.
+# difference: Tawny needs three images, not one. compose builds the extractor
+# sidecar from docker/extractor and the PO-token provider from its upstream
+# source, so publishing only the app would leave a pull-only deployment unable
+# to start.
 on:
   push:
     branches:
@@ -12,6 +13,7 @@ on:
       - ".github/workflows/publish-staging.yml"
       - ".dockerignore"
       - "assets/**"
+      - "crates/**"
       - "database/**"
       - "compose.prod.yml"
       - "docker/**"
@@ -53,6 +55,11 @@ jobs:
             image: ghcr.io/gateway3b/tawny-extractor
             context: ./docker/extractor
             dockerfile: ./docker/extractor/Dockerfile
+          - title: PO-token provider
+            image: ghcr.io/gateway3b/tawny-pot-provider
+            context: https://github.com/grqz/yt-dlp-bgptp.git#06e46776572ea12ad422c52bbb20e9b6c5d4e1ce:server
+            dockerfile: Dockerfile
+            target: server_node
 
     steps:
       - name: Check out repository
@@ -102,6 +109,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
           push: false
           load: true
           build-args: DIOXUS_REV=${{ steps.dioxus.outputs.rev }}

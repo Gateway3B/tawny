@@ -28,7 +28,7 @@ built on the **g3 stack** (the same shape as
 | g3-cache (client and server caches) | 0.3 | [docs/architecture.md](docs/architecture.md#data-on-the-client) |
 | SurrealDB + SurrealKit | 4.1.2 / 1.0.0-rc.1 | [database/README.md](database/README.md) |
 | rustypipe (YouTube extraction) | 0.11 | [docs/youtube.md](docs/youtube.md) |
-| yt-dlp sidecar, bgutil PO tokens | `docker/extractor` | [docs/playback.md](docs/playback.md) |
+| yt-dlp sidecar, bgptp PO tokens | `docker/extractor` | [docs/playback.md](docs/playback.md) |
 | Shaka Player (DASH/HLS in the page) | 4.16 | [docs/playback.md](docs/playback.md) |
 | Tailwind (layout utilities only) | v4, run by `dx` | [docs/styling.md](docs/styling.md) |
 
@@ -59,7 +59,7 @@ to compile. Prefer the patterns already in `src/` over what you remember.
   (`PlaybackSession` of `PlaybackSource`s), served to the player through a
   same-origin proxy with short-lived tokens.
 - **Extractor sidecar**: the yt-dlp service in `docker/extractor`, with its
-  bgutil PO-token provider. **WebSub**: YouTube's push notifications for new
+  bgptp PO-token provider. **WebSub**: YouTube's push notifications for new
   uploads.
 
 ## Map
@@ -88,6 +88,7 @@ src/downloads.rs        Offline downloads: starting, listing, and playing them (
 src/local_streams.rs    Android: resolving playback on the phone (yt-dlp in the app), see docs/on-device-playback.md
 src/local_relay.rs      Android: 127.0.0.1 relay that hands phone-resolved streams to the player,
                         and takes exported downloads back from the page
+src/sabr.rs             SABR streams as DASH tracks, served by the proxy and the relay (docs/sabr.md)
 src/video_export.rs     Android: writing an exported download into Download/Tawny
 src/android_plugin.rs   Android: calling Tawny's Kotlin classes (android/localstreams) over JNI
 src/subscriptions_io.rs Importing and exporting subscription lists
@@ -95,7 +96,8 @@ assets/                 tawny_transport.js and tawny_player_controls.js (the pla
                         tawny_downloads.js (Shaka offline storage for downloads),
                         tawny_export.js (a download as one MP4 file)
 database/schema/        One .surql file per table (desired state, not migrations)
-docker/extractor/       The yt-dlp sidecar image
+crates/tawny-sabr/      The client for SABR, YouTube's own streaming protocol (docs/sabr.md)
+docker/extractor/       The yt-dlp sidecar image, with Tawny's own yt-dlp plugin
 android/localstreams/   The Android module behind local_streams: Chaquopy Python, yt-dlp, V8 sandbox
 docs/                   Human and agent documentation; docs/dioxus/ for the framework
 tests/                  Node tests for the player JS; tests/ui for Playwright
@@ -229,11 +231,12 @@ The full guide, with examples from this code, is
   `mem://`. One test talks to YouTube and is `#[ignore]`d.
 - Commits follow Conventional Commits; lefthook checks them.
 - Scripts, services and their tests are Node ES modules (`.mjs`, standard
-  library, `node:test`), never Python. The only Python in the repository is
-  `tawny_jsc.py` and `tawny_local.py` in `android/localstreams/src/main/python/`:
-  they are yt-dlp plugins that run inside Chaquopy's embedded Python on the
-  phone and call yt-dlp's internals, so they cannot be written in anything
-  else (see [docs/on-device-playback.md](docs/on-device-playback.md)). yt-dlp
+  library, `node:test`), never Python. The only Python in the repository runs
+  inside yt-dlp and calls its internals, so it cannot be written in anything
+  else: `tawny_jsc.py`, `tawny_local.py` and `tawny_sabr.py` in
+  `android/localstreams/src/main/python/`
+  ([docs/on-device-playback.md](docs/on-device-playback.md)), and the sidecar's
+  plugin in `docker/extractor/yt_dlp_plugins/` ([docs/sabr.md](docs/sabr.md)). yt-dlp
   itself is a Python program, which is why the extractor image still installs
   it with pip.
 
@@ -272,6 +275,7 @@ just dev                  # or reuse a server already on :8080
 - [docs/dioxus/patterns.md](docs/dioxus/patterns.md): Dioxus as used here, and its sharp edges
 - [docs/architecture.md](docs/architecture.md): the system, the caches, the server
 - [docs/playback.md](docs/playback.md), [docs/youtube.md](docs/youtube.md): the domain engines
+- [docs/sabr.md](docs/sabr.md): YouTube's own streaming protocol, and what to do when it breaks
 - [docs/on-device-playback.md](docs/on-device-playback.md): Android resolving and streaming without the server
 - [docs/device-backend.md](docs/device-backend.md): the app's own backend ("On this device"), moving a library
 - [docs/deployment.md](docs/deployment.md), [docs/docker.md](docs/docker.md): images and hosting

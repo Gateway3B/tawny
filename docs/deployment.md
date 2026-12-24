@@ -1,22 +1,24 @@
 # Tawny deployment
 
 Tawny is a Rust full-stack server plus three supporting containers. GitHub
-Actions publishes two image tags each for the two images Tawny itself owns,
+Actions publishes two image tags each for the three images Tawny needs built,
 after a successful build on `main`:
 
 - `ghcr.io/gateway3b/tawny:latest` and `:sha-<commit>`
 - `ghcr.io/gateway3b/tawny-extractor:latest` and `:sha-<commit>`
+- `ghcr.io/gateway3b/tawny-pot-provider:latest` and `:sha-<commit>`
 
 The sidecar is published too, not just the app: `compose.yml` at the repository
 root builds it from `docker/extractor`, so a pull-only deployment with only the
 app image would have nothing to extract streams with.
 
 It is named for the job rather than for yt-dlp, which is one of several things
-inside it: yt-dlp itself, a Node runtime, the bgutil PO-token plugin, and a
+inside it: yt-dlp itself, a Node runtime, the bgptp PO-token plugin, and a
 small HTTP adapter exposing the two operations Tawny needs.
 
-The other two services come from upstream images and need nothing published:
-SurrealDB, and the bgutil PO-token provider.
+The PO-token provider is [grqz/yt-dlp-bgptp](https://github.com/grqz/yt-dlp-bgptp)
+unchanged, at a pinned commit that has no published image of its own
+([why this one](sabr.md#po-tokens)). SurrealDB comes from its upstream image.
 
 A server always runs as this Compose stack. Someone trying Tawny without one
 can keep their library in the desktop or Android app instead and move it to a
@@ -25,8 +27,8 @@ server later; see [device-backend.md](device-backend.md).
 ## One-time GitHub setup
 
 1. Merge the deployment workflow and let its first `main` run finish.
-2. On the gateway3B GitHub profile, open **Packages**, then each of **tawny**
-   and **tawny-extractor**.
+2. On the gateway3B GitHub profile, open **Packages**, then each of **tawny**,
+   **tawny-extractor** and **tawny-pot-provider**.
 3. Open **Package settings** and change the package visibility to **Public**.
 
 Public GHCR packages can be pulled without credentials. Package visibility is

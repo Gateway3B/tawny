@@ -90,8 +90,8 @@ pub(crate) fn ytdlp_service_channel_shorts_url(
 /// list then repeated. Measured 2026-12-17 from a home address with that
 /// yt-dlp: `visionos` and `tv_samsung` each met the bot check on about half of
 /// a run of Shorts, but rarely on the same video, and the URLs of both served
-/// whole 4K files (62 and 69 MB) with no 403. `web_embedded` now answers with
-/// HLS only, so it is last, for the HLS fallback.
+/// whole 4K files (62 and 69 MB) with no 403. `web_embedded` answers with
+/// SABR that needs a PO token and with HLS, so it is last.
 ///
 /// One run each, not one run for all: asked together, yt-dlp keeps one copy
 /// of an itag the clients share, and gives up on the whole run when the first
@@ -124,7 +124,7 @@ pub(crate) fn ytdlp_client_attempts(provider_url: Option<&str>) -> Vec<Vec<Strin
     };
     std::iter::once(vec![
         "--extractor-args".into(),
-        format!("youtubepot-bgutilhttp:base_url={provider_url}"),
+        format!("youtubepot-bghttp:base_url={provider_url}"),
         "--extractor-args".into(),
         "youtube:player_client=mweb".into(),
     ])
@@ -249,6 +249,28 @@ pub(crate) struct YtdlpDump {
     pub(crate) formats: Vec<YtdlpFormat>,
     #[serde(default)]
     pub(crate) duration: Option<f64>,
+    /// What Tawny's own yt-dlp plugin adds (docker/extractor/yt_dlp_plugins).
+    /// Kept as it came: details that cannot be read cost SABR, not the video.
+    #[serde(default)]
+    pub(crate) tawny_sabr: Vec<serde_json::Value>,
+}
+
+/// What one yt-dlp run found.
+#[derive(Default)]
+pub(crate) struct Extracted {
+    pub(crate) formats: Vec<YtdlpFormat>,
+    pub(crate) sabr: Option<tawny_sabr::Source>,
+}
+
+pub(crate) fn extracted_from_ytdlp_dump(mut dump: YtdlpDump) -> Extracted {
+    let sabr = std::mem::take(&mut dump.tawny_sabr)
+        .into_iter()
+        .filter_map(|source| serde_json::from_value(source).ok())
+        .collect();
+    Extracted {
+        sabr: crate::sabr::playable(sabr),
+        formats: formats_from_ytdlp_dump(dump),
+    }
 }
 
 pub(crate) fn formats_from_ytdlp_dump(mut dump: YtdlpDump) -> Vec<YtdlpFormat> {
@@ -382,12 +404,7 @@ impl AppServerState {
     }
 
     pub(crate) async fn adaptive_tail_is_available(&self, source: &PlaybackSource) -> bool {
-        if source.tracks.is_empty()
-            || !matches!(
-                source.protocol,
-                PlaybackProtocol::Dash | PlaybackProtocol::Sabr
-            )
-        {
+        if source.tracks.is_empty() || source.protocol != PlaybackProtocol::Dash {
             return true;
         }
         let video = source
@@ -514,7 +531,7 @@ impl AppServerState {
     ///
     /// YouTube increasingly gates every client behind a video-bound GVS PO
     /// token. When `TAWNY_PO_TOKEN_PROVIDER_URL` is configured, yt-dlp uses its
-    /// bgutil HTTP provider with the mweb client so those URLs remain valid for
+    /// bgptp HTTP provider with the mweb client so those URLs remain valid for
     /// the full media object. Without a provider we keep yt-dlp's own default
     /// client selection as a best-effort fallback.
     /// Every format yt-dlp can see, which is the whole basis of playback now.
@@ -522,7 +539,7 @@ impl AppServerState {
         &self,
         service_url: &str,
         video_id: &str,
-    ) -> std::result::Result<Vec<YtdlpFormat>, PlaybackFailure> {
+    ) -> std::result::Result<Extracted, PlaybackFailure> {
         let url = ytdlp_service_video_url(service_url, video_id).ok_or_else(|| {
             PlaybackFailure::new(
                 PlaybackFailureOrigin::Setup,
@@ -555,7 +572,7 @@ impl AppServerState {
             return Err(extractor_status_failure(status, &bytes));
         }
         serde_json::from_slice::<YtdlpDump>(&bytes)
-            .map(formats_from_ytdlp_dump)
+            .map(extracted_from_ytdlp_dump)
             .map_err(|error| {
                 PlaybackFailure::new(
                     PlaybackFailureOrigin::Bug,
@@ -574,7 +591,7 @@ impl AppServerState {
     pub(crate) async fn ytdlp_formats(
         &self,
         video_id: &str,
-    ) -> std::result::Result<Vec<YtdlpFormat>, PlaybackFailure> {
+    ) -> std::result::Result<Extracted, PlaybackFailure> {
         let formats = self.run_ytdlp(video_id).await;
         if formats.is_err() {
             crate::telemetry::diagnostic(crate::telemetry::Diagnostic::ExtractorFormatsFailed);
@@ -585,7 +602,7 @@ impl AppServerState {
     pub(crate) async fn run_ytdlp(
         &self,
         video_id: &str,
-    ) -> std::result::Result<Vec<YtdlpFormat>, PlaybackFailure> {
+    ) -> std::result::Result<Extracted, PlaybackFailure> {
         if let Some(service_url) = self.ytdlp_service_url.as_deref() {
             return self.ytdlp_service_formats(service_url, video_id).await;
         }
@@ -636,7 +653,7 @@ impl AppServerState {
             return Err(failure.unwrap_or_else(extraction_timed_out));
         };
         serde_json::from_slice::<YtdlpDump>(&output.stdout)
-            .map(formats_from_ytdlp_dump)
+            .map(extracted_from_ytdlp_dump)
             .map_err(|error| {
                 PlaybackFailure::new(
                     PlaybackFailureOrigin::Bug,

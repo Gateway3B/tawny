@@ -6,13 +6,13 @@ How a video goes from a YouTube id to a playing media element: resolved on the s
 
 `playback_session` orchestrates direct extraction and returns a `PlaybackSession` (see `models.rs`) over the server function boundary. Stable application models remain inside Tawny; the volatile yt-dlp executable, JavaScript runtime, and provider plugin live behind a small private HTTP sidecar.
 
-A `PlaybackSource` carries a `protocol` of `Sabr`, `Hls`, `Dash`, `Progressive`, or `EmbedFallback`. Adaptive sources carry a `tracks` list holding at least one indexed `Video` and one indexed `Audio` representation, and normally every available quality so the client can select automatically. Each track keeps its codec, bitrate, duration, resolution, and DASH initialization/index byte ranges; range ends are inclusive. The yt-dlp sidecar obtains a video-bound token from the bgutil provider; legacy direct extraction can additionally use `rustypipe-botguard`. Playback sources and PO tokens are deliberately kept out of the persistent cache because they are short-lived and request-bound.
+A `PlaybackSource` carries a `protocol` of `Sabr`, `Hls`, `Dash`, `Progressive`, or `EmbedFallback`. Adaptive sources carry a `tracks` list holding at least one indexed `Video` and one indexed `Audio` representation, and normally every available quality so the client can select automatically. Each track keeps its codec, bitrate, duration, resolution, and DASH initialization/index byte ranges; range ends are inclusive. The yt-dlp sidecar obtains a video-bound token from the bgptp provider; legacy direct extraction can additionally use `rustypipe-botguard`. Playback sources and PO tokens are deliberately kept out of the persistent cache because they are short-lived and request-bound.
 
 Resolving a session costs several seconds, nearly all of it yt-dlp, so the server holds each resolved session in memory for an hour. Concurrent asks for one video share a single resolve task. Proxy registrations are minted per hand-out, so a held session gets their full lifetime. Only sessions with a yt-dlp source are reused; the embed or gated extractor URLs are re-resolved on the next ask. Clients ask ahead: the player warms whatever is up next in the queue once the current video's session is in, and a watch page requests playback alongside its details instead of after them. A player whose session stopped working asks with `fresh=true`, which discards the held session.
 
-Everything playback needs comes from one extraction by the Compose-managed yt-dlp service. The sidecar checks its adjacent bgutil provider before invoking yt-dlp with it, leaving the player client to yt-dlp, and also owns the fallback used to enumerate channel Shorts. When YouTube answers with its "confirm you're not a bot" check, the sidecar asks again through `visionos`, then `tv_samsung`, then `web_embedded` (`BOT_CHECK_FALLBACK_CLIENTS`), one client per run, within the same extraction limit: in December 2026 yt-dlp's own clients met that check on about half of a server's requests, and the next client almost always played. A bot check that survives every client goes back to Tawny as a retryable failure, so the player asks again a few times before showing it. Direct host execution remains a legacy fallback only when `TAWNY_YTDLP_SERVICE_URL` is absent.
+Everything playback needs comes from one extraction by the Compose-managed yt-dlp service. The sidecar checks its adjacent bgptp provider before invoking yt-dlp with it, leaving the player client to yt-dlp, and also owns the fallback used to enumerate channel Shorts. When YouTube answers with its "confirm you're not a bot" check, the sidecar asks again through `visionos`, then `tv_samsung`, then `web_embedded` (`BOT_CHECK_FALLBACK_CLIENTS`), one client per run, within the same extraction limit: in December 2026 yt-dlp's own clients met that check on about half of a server's requests, and the next client almost always played. A bot check that survives every client goes back to Tawny as a retryable failure, so the player asks again a few times before showing it. Direct host execution remains a legacy fallback only when `TAWNY_YTDLP_SERVICE_URL` is absent.
 
-The session holds one source: yt-dlp's HLS master playlist whenever the extraction has one, and its DASH formats only when it has none (`tv_samsung` answers with DASH files alone). DASH costs every file's byte ranges probed before the first frame (17 s for one 4K video, measured 2026-12-19); HLS needs nothing more. HLS gives up choosing a dub (the proxy keeps the original audio) and exporting a download as one MP4.
+The session leads with the video's SABR stream (YouTube's own protocol, [sabr.md](sabr.md)) whenever the extraction has one, then yt-dlp's HLS master playlist, and its DASH formats only when it has neither (`tv_samsung` answers with DASH files alone). DASH costs every file's byte ranges probed before the first frame (17 s for one 4K video, measured 2026-12-19); the other two need nothing more. HLS gives up choosing a dub (the proxy keeps the original audio) and exporting a download as one MP4; SABR gives up neither. The player moves to the next source when one fails to start. A viewer can put SABR last with "Stream the way YouTube does" in Settings (`prefer_sabr`).
 
 A freshly extracted URL answers 403 for its first seconds and then plays: 3 to 12 s for every HLS URL tried on 2026-12-19, with either PO-token provider. The media proxy waits that out, retrying a refused request for about 16 s (`UPSTREAM_REFUSAL_WAITS_MS`) before passing the 403 on, and the player's `connectionTimeout` is longer than that. Before this, the player took the early 403 for a dead session and resolved a new one, whose URLs were just as fresh: a spinner that never ended. The same warm-up skewed that day's first measurements, which probed URLs the instant they were extracted and read the 403s as a gate on DASH and on `web_embedded`. The rustypipe player extraction that once ran beside yt-dlp, for byte ranges and its own manifests, failed on most videos by then and is gone. The privacy-enhanced YouTube embed is **not** an automatic fallback: when every direct source fails, the player surfaces the transport's own error with a retry action, and the embed is offered only as an explicit user choice.
 
@@ -20,13 +20,13 @@ The player is mounted in the shared application shell, expands above video detai
 
 The client generates an in-memory DASH manifest for extracted representation sets and sends it to the packaged Shaka transport. Shaka handles Media Source capability negotiation, automatic bitrate selection, buffering, seeking, DASH/HLS manifests, and retry recovery. Progressive playback and native HLS are retained for platforms without Media Source support. On a fatal request, the transport records the current position, resolves fresh signed sources, and loads the renewed primary at that position before trying another protocol. The position is also retained across a final Dioxus media-element remount.
 
-`Sabr` sources are accepted when the URL exposes a playable DASH/HLS relay or when the application installs a `window.TawnySabrAdapter`; raw YouTube UMP remains isolated behind that explicit adapter because it is not a media URL. The native adapter must follow the current stateful SABR contract rather than treating the endpoint like an ordinary segment URL: increment `rn` on every request, use the requested segment start as `playerTimeMs`, advertise selected formats and buffered ranges, carry playback cookies and SABR contexts forward, obey server backoff and redirects, and renew the per-session PO token when protection status requires it. The parsed UMP media headers and payloads then feed the platform media-buffer implementation without exposing Googlevideo URLs to the UI.
+A `Sabr` source is a list of tracks like a DASH one, each at an address of Tawny's own. The server, or the phone's relay, speaks SABR to YouTube behind it and answers the player's byte ranges (`src/sabr.rs`, `crates/tawny-sabr`). Each hand-out of a held session starts a stream of its own.
 
 ## Sources and the sidecar
 
 The pinned Shaka Player package supplies the cross-platform DASH/HLS Media Source transport. Dioxus packages its compiled browser runtime as a local app asset; playback never depends on a third-party CDN.
 
-Playback is resolved server-side by the yt-dlp sidecar. The sidecar owns yt-dlp, its bgutil plugin, and the Node runtime used for YouTube JavaScript challenges; it requests video-bound GVS PO tokens from the adjacent provider. Raw media URLs are replaced with short-lived same-origin proxy URLs before reaching the client. The player turns the representation set into a local DASH manifest and uses its packaged adaptive engine for automatic quality selection, buffering, seeking, retry recovery, DASH, and HLS. A fatal media request snapshots the current timestamp and renews the active playback session first, then tries protocol fallbacks, without replaying from zero.
+Playback is resolved server-side by the yt-dlp sidecar. The sidecar owns yt-dlp, its bgptp plugin, and the Node runtime used for YouTube JavaScript challenges; it requests video-bound GVS PO tokens from the adjacent provider. Raw media URLs are replaced with short-lived same-origin proxy URLs before reaching the client. The player turns the representation set into a local DASH manifest and uses its packaged adaptive engine for automatic quality selection, buffering, seeking, retry recovery, DASH, and HLS. A fatal media request snapshots the current timestamp and renews the active playback session first, then tries protocol fallbacks, without replaying from zero.
 
 ### PO-token provider setup
 
@@ -34,7 +34,7 @@ There is no separate host installation step. `docker compose up -d --build` star
 
 The privacy-enhanced YouTube embed is never substituted automatically. If every direct source fails, the player reports the transport's actual error and offers a retry; switching to the embed is an explicit user action.
 
-The media element lives in the shared app shell: it is full-width on a video route and shrinks to a floating video in a corner while the user explores the rest of the app, without being unmounted. Playback speed, captions, chapter seeking, and picture-in-picture operate on that same element. Set `TAWNY_BOTGUARD_BIN` to a compatible `rustypipe-botguard` executable for PO-token-backed browser-client streams; the extractor caches session tokens while content-bound data stays ephemeral. A `Sabr` source is played through a playable DASH/HLS bridge or a registered `TawnySabrAdapter`; raw UMP parsing and BotGuard execution remain behind that adapter boundary rather than being mislabeled as ordinary media playback.
+The media element lives in the shared app shell: it is full-width on a video route and shrinks to a floating video in a corner while the user explores the rest of the app, without being unmounted. Playback speed, captions, chapter seeking, and picture-in-picture operate on that same element. Set `TAWNY_BOTGUARD_BIN` to a compatible `rustypipe-botguard` executable for PO-token-backed browser-client streams; the extractor caches session tokens while content-bound data stays ephemeral.
 
 Tawny is not affiliated with or endorsed by YouTube. YouTube trademarks belong to their respective owners.
 
@@ -67,9 +67,8 @@ picked the way the player would play them on that device: its preferred
 codec family first, as Shaka narrows what it streams (so a phone keeps AVC,
 which stops at 1080p, rather than a 4K VP9 file it would never stream),
 then the highest quality at or under the one asked for, with the original
-audio rather than a dub. A session that is HLS, as most are since the server
-prefers it, is stored from the HLS master instead; a live stream cannot be
-downloaded.
+audio rather than a dub. A session that is HLS is stored from the HLS master
+instead; a live stream cannot be downloaded.
 
 Playing goes through Shaka too. `resolve_session` asks the page for a kept
 copy before anything else and, when there is one, returns a session whose
@@ -117,8 +116,8 @@ browsers and mediabunny read, seeking included.
 
 Only MP4 tracks are exported: the phone keeps AVC and AAC, which is what
 Android downloads are. A desktop or browser download kept as VP9 and Opus is
-WebM, and exporting one says so. A download stored from HLS is not exported either, which since the server
-prefers HLS is most of them.
+WebM, and exporting one says so. A download stored from HLS is not exported
+either.
 
 A page cannot write a file on Android, and a video is too big to cross the
 WebView bridge as a string. So `src/video_export.rs` opens the file in
@@ -219,6 +218,26 @@ Activity's pause to its resume (a OnePlus left the page visible and focused on
 its home screen and with the screen off), and a page dropping nine frames in
 ten is taken for one nobody is watching.
 
+It climbs back a rung after 25 seconds without trouble, keeping ten seconds of
+what is buffered while the better picture loads, and never past where it
+started. A climb that stalls again within a minute doubles the wait before the
+next, up to five minutes. Before this, one slow segment left the rest of the
+video a rung lower, though 1080p picked by hand played at once.
+
+A quality picked by hand is kept for that video, through renewed sessions and
+retries, and is never stepped down. A stall there reloads the source in place
+after eight seconds.
+
+A renewed session is loaded in a second Shaka player while the first plays out
+its buffer, starting up to eight seconds ahead, and takes over when the
+playhead gets there (`prepareReplacement`). With nothing buffered, paused, or
+on a hidden page, it is loaded in place of the old one as before.
+
+A buffer that was full (25 seconds) and has run down to 15 by itself is not
+being refilled, so the session is renewed then, in the background, rather than
+once it has frozen. YouTube goes slow on one set of links: a slow segment stays
+slow however often it is asked for, and fresh links for the same video play.
+
 A session that fails renews once; the other tracks' errors that follow are the
 renewal's business, not the player's. Let through, they remounted the element
 on the dead session at the last saved position, a loop a few seconds long. A
@@ -281,6 +300,22 @@ lock can disappear before the next segment arrives. Explicit Pause releases
 the playback locks immediately, independently of the twenty-minute service
 grace period. Closing the player, exhausting automatic recovery, or destroying
 the service releases them too. The screen remains free to turn off.
+
+Left alone, Android would pause the video every time: the app's window is
+hidden, the WebView tells Chromium its page is hidden, and Chromium pauses a
+video in a hidden page at once. The media plugin prevents that by keeping the
+WebView running and visible, but only while it believes a video is playing, so
+every wrong "stopped" is a pause waiting for the next screen lock:
+
+- Opening a video claims playback at once (`NativeMediaCoordinator`), which
+  starts the foreground service and the media session while the app is still in
+  front, before there is anything to play.
+- A video that has not started yet counts as playing (`wantsPlayback`). The
+  player used to report "stopped" three times during every load, and again when
+  a reload replaced the player, because nothing was playing yet.
+- The plugin sends one call at a time. As separate requests a "stopped" could
+  land after the "playing" that followed it (4 loads in 60 on an emulator), and
+  the video played on with nothing protecting it.
 
 In the Android app the WebView keeps running while media plays, so with the
 screen off or another app in front the page still reports itself visible.

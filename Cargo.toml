@@ -8,6 +8,11 @@ description = "A local-first, cross-platform YouTube client built with Dioxus."
 publish = false
 repository = "https://github.com/Gateway3B/tawny"
 
+# The SABR client is a crate of its own: it knows nothing of Tawny, and its
+# tests build in seconds.
+[workspace]
+members = ["crates/tawny-sabr"]
+
 [dependencies]
 dioxus = { version = "=0.8.0-alpha.4", features = ["router", "fullstack"] }
 dioxus-fullstack = "=0.8.0-alpha.4"
@@ -23,6 +28,11 @@ serde_json = "1.0.140"
 surrealdb-types = { version = "=4.1.2" }
 cfg-if = "1.0.0"
 futures-util = "0.3.31"
+
+# YouTube's own streaming protocol, for the server and the phone's relay
+# (`src/sabr.rs`).
+tawny-sabr = { path = "crates/tawny-sabr", optional = true }
+bytes = { version = "1", optional = true }
 
 # Server-only
 tracing = { version = "0.1", optional = true }
@@ -109,6 +119,8 @@ mobile = [
     "g3-native-plugins/updater-install",
     # The local relay that hands streams resolved on the phone to the player.
     "reqwest",
+    "dep:bytes",
+    "dep:tawny-sabr",
 ]
 # Hosted mode (experimental, the Dioxus fork's G3-WASM-WEBVIEW.md): the web
 # build runs inside the platform's WebView beside a native host. `dx build
@@ -120,6 +132,8 @@ hosted-host = ["dioxus/hosted", "g3-native-plugins/hosted-host", "tokio"]
 server = [
     # Android only (see its dependency); no effect on other targets.
     "dep:rquickjs-sys",
+    "dep:bytes",
+    "dep:tawny-sabr",
     "dep:tracing",
     "dep:tracing-subscriber",
     "dioxus/server",

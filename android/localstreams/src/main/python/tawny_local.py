@@ -12,6 +12,10 @@ ranges a DASH manifest needs. They are in the player responses it parsed, so
 `_extract_formats_and_subtitles` is wrapped to keep those, and each format is
 joined to its layout by itag and exact size: dubbed audio tracks share an
 itag, and only the size tells their files apart.
+
+The answer also carries the video's SABR stream as `sabr`, when the client
+offered one (`tawny_sabr.py`). The app plays that first, and these tracks if
+it fails.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import yt_dlp
 from yt_dlp.extractor.youtube._video import YoutubeIE
 
 import tawny_jsc  # registers the sandbox challenge solver
+import tawny_sabr
 
 # On the phone, Chaquopy's `java` module reaches the V8 sandbox in
 # `LocalStreamsPlugin.kt`. Elsewhere (the tests) the caller sets its own.
@@ -87,6 +92,10 @@ def _resolve(video_id: str, cache_dir: str | None) -> dict:
         except Exception as error:  # noqa: BLE001  (yt-dlp raises many kinds)
             failures.append(f"{client}: {error}")
             continue
+        # With a SABR stream the tracks are only the fallback, not worth a
+        # request before the first frame.
+        if source["sabr"]:
+            return source
         probed = time.monotonic()
         if _plays(source):
             print(f"tawny: probe took {time.monotonic() - probed:.1f}s", flush=True)
@@ -111,11 +120,15 @@ def _plays(source: dict) -> bool:
 
 def _resolve_with(video_id: str, client: str, cache_dir: str | None) -> dict:
     responses: list[dict] = []
+    sabr: list[dict] = []
     original = YoutubeIE._extract_formats_and_subtitles
 
-    def keep_responses(self, video_id_, player_responses, *args, **kwargs):
+    def keep_responses(self, video_id_, player_responses, player_url_map, *args, **kwargs):
         responses.extend(player_responses)
-        return original(self, video_id_, player_responses, *args, **kwargs)
+        result = original(self, video_id_, player_responses, player_url_map, *args, **kwargs)
+        # After yt-dlp's own pass, which solves most of the challenges.
+        sabr.extend(tawny_sabr.sabr_sources(self, video_id_, player_responses, player_url_map))
+        return result
 
     YoutubeIE._extract_formats_and_subtitles = keep_responses
     try:
@@ -133,7 +146,9 @@ def _resolve_with(video_id: str, client: str, cache_dir: str | None) -> dict:
             )
     finally:
         YoutubeIE._extract_formats_and_subtitles = original
-    return source_from(info, responses)
+    source = source_from(info, responses)
+    source["sabr"] = sabr[0] if sabr else None
+    return source
 
 
 def _layouts(responses: list[dict]) -> dict:

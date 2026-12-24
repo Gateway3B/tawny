@@ -38,7 +38,7 @@ const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 const YTDLP_BINARY = process.env.YTDLP_BINARY ?? "yt-dlp";
 const PO_TOKEN_PROVIDER_URL = (
-  process.env.PO_TOKEN_PROVIDER_URL ?? "http://pot-provider:4416"
+  process.env.PO_TOKEN_PROVIDER_URL ?? "http://pot-provider:4421"
 ).replace(/\/+$/, "");
 const EXTRACTION_TIMEOUT_SECONDS = integer(process.env.EXTRACTION_TIMEOUT_SECONDS ?? "35");
 const MAX_CONCURRENT_EXTRACTIONS = integer(process.env.MAX_CONCURRENT_EXTRACTIONS ?? "2");
@@ -83,9 +83,9 @@ export class Slots {
 /// `visionos` together, and gives up on the whole run when the first meets the
 /// bot check; asked one at a time (measured 2026-12-17), each still met it on
 /// about half of a run of Shorts, but rarely on the same video. `web_embedded`
-/// is last: it now answers with HLS only. (`android_sdkless`, asked here
-/// before, is gone from that yt-dlp, which skipped it and ran its defaults
-/// again.)
+/// is last: its SABR needs a PO token, and the rest of its answer is HLS.
+/// (`android_sdkless`, asked here before, is gone from that yt-dlp, which
+/// skipped it and ran its defaults again.)
 export const BOT_CHECK_FALLBACK_CLIENTS = ["visionos", "tv_samsung", "web_embedded"];
 
 /// Whether yt-dlp's error is YouTube's "confirm you're not a bot".
@@ -107,7 +107,7 @@ export function buildVideoCommand(videoId, playerClient = null) {
     "--js-runtimes",
     "node",
     "--extractor-args",
-    `youtubepot-bgutilhttp:base_url=${PO_TOKEN_PROVIDER_URL}`,
+    `youtubepot-bghttp:base_url=${PO_TOKEN_PROVIDER_URL}`,
     // The player client is deliberately not pinned. `mweb` worked when this
     // service was written and now returns "Video unavailable", which left
     // playback falling back to gated URLs that serve about a minute before
@@ -199,7 +199,7 @@ export function pluginVersion(directories = sitePackagesDirectories()) {
       continue;
     }
     for (const entry of entries) {
-      const name = /^bgutil[-_.]ytdlp[-_.]pot[-_.]provider-(.+)\.dist-info$/i.exec(entry);
+      const name = /^yt[-_.]dlp[-_.]bgptp-(.+)\.dist-info$/i.exec(entry);
       if (!name) {
         continue;
       }

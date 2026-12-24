@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +26,7 @@ describe("commands", () => {
     // started returning "Video unavailable" and playback fell back to gated
     // URLs that die after about a minute. Let yt-dlp choose.
     assert.ok(!command.some((value) => value.startsWith("youtube:player_client=")));
-    assert.ok(command.some((value) => value.startsWith("youtubepot-bgutilhttp:base_url=")));
+    assert.ok(command.some((value) => value.startsWith("youtubepot-bghttp:base_url=")));
   });
 
   test("the command rejects non-video ids", () => {
@@ -67,13 +67,13 @@ describe("plugin version", () => {
     const root = mkdtempSync(join(tmpdir(), "tawny-extractor-"));
     try {
       assert.equal(pluginVersion([root, join(root, "missing")]), null);
-      const distInfo = join(root, "bgutil_ytdlp_pot_provider-2.0.0.dist-info");
+      const distInfo = join(root, "yt_dlp_bgptp-0.0.2.dist-info");
       mkdirSync(distInfo);
       writeFileSync(
         join(distInfo, "METADATA"),
-        "Metadata-Version: 2.4\nName: bgutil-ytdlp-pot-provider\nVersion: 2.0.0\n",
+        "Metadata-Version: 2.4\nName: yt-dlp-bgptp\nVersion: 0.0.2\n",
       );
-      assert.equal(pluginVersion([join(root, "missing"), root]), "2.0.0");
+      assert.equal(pluginVersion([join(root, "missing"), root]), "0.0.2");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -216,7 +216,7 @@ describe("bot checks", () => {
   test("a fallback names its client; the first try leaves it to yt-dlp", () => {
     const fallback = buildVideoCommand("aNXB-8Aqt88", "visionos");
     assert.ok(fallback.includes("youtube:player_client=visionos"));
-    assert.ok(fallback.some((value) => value.startsWith("youtubepot-bgutilhttp:base_url=")));
+    assert.ok(fallback.some((value) => value.startsWith("youtubepot-bghttp:base_url=")));
   });
 });
 
@@ -364,4 +364,30 @@ describe("routes", () => {
       },
     );
   });
+});
+
+test("the PO-token provider and its yt-dlp plugin are pinned to one commit", () => {
+  const pins = [
+    "Dockerfile",
+    "../../compose.yml",
+    "../../.env.template",
+    "../../.github/workflows/publish-staging.yml",
+  ].flatMap((path) => {
+    const text = readFileSync(new URL(path, import.meta.url), "utf8");
+    const found = [
+      ...text.matchAll(/(?:POT_PROVIDER_COMMIT(?:=|:-)|yt-dlp-bgptp\.git#)([0-9a-f]{40})/g),
+    ].map((match) => match[1]);
+    assert.ok(found.length > 0, `${path} names no commit`);
+    return found;
+  });
+  assert.equal(new Set(pins).size, 1);
+});
+
+test("the phone's copy of the SABR reader is the sidecar's", () => {
+  // It cannot be shared: the app's Gradle module is built from its own folder.
+  const at = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.equal(
+    at("../../android/localstreams/src/main/python/tawny_sabr.py"),
+    at("yt_dlp_plugins/extractor/tawny_sabr.py"),
+  );
 });

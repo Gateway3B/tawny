@@ -7,23 +7,25 @@ impl AppServerState {
         request_headers: Vec<crate::models::PlaybackRequestHeader>,
         ttl: Duration,
     ) -> String {
-        let mut hasher = DefaultHasher::new();
-        self.websub_secret.hash(&mut hasher);
-        url.hash(&mut hasher);
-        let counter = &self.proxy_counter;
-        let mint = move || {
-            let count = counter.fetch_add(1, Ordering::Relaxed);
-            count.hash(&mut hasher);
-            format!("{:x}{count:x}", hasher.finish())
-        };
+        let named = url.clone();
         let token = self.proxy_targets.write().await.token_for(
             url,
             request_headers,
             ttl,
             std::time::Instant::now(),
-            mint,
+            || self.proxy_token(&named),
         );
         format!("{}/api/v1/playback/proxy/{token}", self.public_url)
+    }
+
+    /// A new unguessable token for serving `url`.
+    pub(crate) fn proxy_token(&self, url: &str) -> String {
+        let mut hasher = DefaultHasher::new();
+        self.websub_secret.hash(&mut hasher);
+        url.hash(&mut hasher);
+        let count = self.proxy_counter.fetch_add(1, Ordering::Relaxed);
+        count.hash(&mut hasher);
+        format!("{:x}{count:x}", hasher.finish())
     }
 
     pub(crate) async fn proxy_source(&self, mut source: PlaybackSource) -> PlaybackSource {
@@ -61,16 +63,6 @@ impl AppServerState {
         }
         source.request_headers.clear();
         source
-    }
-
-    pub(crate) async fn proxy_session(&self, mut session: PlaybackSession) -> PlaybackSession {
-        session.primary = self.proxy_source(session.primary).await;
-        let mut proxied = Vec::with_capacity(session.alternatives.len());
-        for source in session.alternatives {
-            proxied.push(self.proxy_source(source).await);
-        }
-        session.alternatives = proxied;
-        session
     }
 
     pub(crate) async fn proxy_captions(&self, mut details: VideoDetails) -> VideoDetails {
@@ -451,6 +443,9 @@ pub async fn playback_proxy(
     Path(token): Path<String>,
     request_headers: HeaderMap,
 ) -> Response {
+    if state.sabr_streams.has(&token) {
+        return sabr_range(&state, &token, &request_headers).await;
+    }
     let now = std::time::Instant::now();
     let (target, needs_touch) = {
         let targets = state.proxy_targets.read().await;
@@ -618,6 +613,38 @@ pub async fn playback_proxy(
         response
             .headers_mut()
             .insert(header::CONTENT_LENGTH, value.clone());
+    }
+    add_media_cors_headers(&mut response);
+    response
+}
+
+/// A byte range of a SABR format, as a server holding the file would answer.
+async fn sabr_range(state: &AppServerState, token: &str, request_headers: &HeaderMap) -> Response {
+    let range = request_headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    let served = match state.sabr_streams.read(token, range).await {
+        Ok(served) => served,
+        Err(error) => {
+            crate::telemetry::diagnostic(crate::telemetry::Diagnostic::PlaybackSabrFailed);
+            let status = StatusCode::from_u16(crate::sabr::status(&error))
+                .unwrap_or(StatusCode::BAD_GATEWAY);
+            return media_proxy_error(status, &error.to_string());
+        }
+    };
+    let last = served.start + served.bytes.len() as u64 - 1;
+    let content_range = format!("bytes {}-{last}/{}", served.start, served.length);
+    let mut response = Response::new(Body::from(served.bytes));
+    *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+    for (name, value) in [
+        (header::CONTENT_TYPE, served.mime_type.as_str()),
+        (header::CONTENT_RANGE, content_range.as_str()),
+        (header::ACCEPT_RANGES, "bytes"),
+        (header::CACHE_CONTROL, "no-store"),
+    ] {
+        if let Ok(value) = HeaderValue::from_str(value) {
+            response.headers_mut().insert(name, value);
+        }
     }
     add_media_cors_headers(&mut response);
     response

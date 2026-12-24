@@ -6,7 +6,8 @@
 //! WebView refuses the responses. They also want the request headers yt-dlp
 //! resolved them with. This relay listens on 127.0.0.1, adds both, and streams
 //! byte ranges through unbuffered; it is the server's playback proxy, minus the
-//! trip home.
+//! trip home. A video's SABR stream (`sabr`) is served from here too, as the
+//! byte ranges of its formats.
 //!
 //! Each registered stream gets an unguessable path, so another app on the
 //! phone that finds the port cannot use it as an open proxy.
@@ -33,7 +34,10 @@ use tokio::{
     net::{TcpListener, TcpStream, tcp::OwnedReadHalf},
 };
 
-use crate::models::PlaybackRequestHeader;
+use crate::{
+    models::{PlaybackRequestHeader, PlaybackSource},
+    sabr::{self, Streams},
+};
 
 /// How long a registered stream is served. YouTube's own URLs last about six
 /// hours; a stream nobody has asked for in that long is not coming back.
@@ -71,6 +75,9 @@ pub struct LocalRelay {
     port: u16,
     targets: Arc<Mutex<HashMap<String, Target>>>,
     uploads: Uploads,
+    streams: Streams,
+    client: reqwest::Client,
+    runtime: tokio::runtime::Handle,
     counter: AtomicU64,
     secret: u64,
 }
@@ -108,14 +115,26 @@ impl LocalRelay {
             .enable_all()
             .build()
             .map_err(|error| format!("The local relay could not start: {error}"))?;
+        let client = client().ok_or("The local relay has no way to reach YouTube")?;
+        let streams = Streams::default();
+        let handle = runtime.handle().clone();
+        let serving = Serving {
+            targets: served,
+            uploads: written,
+            streams: streams.clone(),
+            client: client.clone(),
+        };
         std::thread::Builder::new()
             .name("tawny-relay-accept".into())
-            .spawn(move || runtime.block_on(accept(listener, served, written)))
+            .spawn(move || runtime.block_on(accept(listener, serving)))
             .map_err(|error| format!("The local relay could not start: {error}"))?;
         Ok(Self {
             port,
             targets,
             uploads,
+            streams,
+            client,
+            runtime: handle,
             counter: AtomicU64::new(1),
             secret: std::collections::hash_map::RandomState::new()
                 .build_hasher()
@@ -139,6 +158,17 @@ impl LocalRelay {
             );
         }
         format!("http://127.0.0.1:{}/s/{token}", self.port)
+    }
+
+    /// Serve a video's SABR stream, answering the source to give the player.
+    pub fn register_sabr(&self, source: &tawny_sabr::Source) -> Result<PlaybackSource, String> {
+        // The stream's own tasks run beside the relay's, whichever thread asks.
+        let _runtime = self.runtime.enter();
+        self.streams
+            .register(self.client.clone(), source, self.token(), |token| {
+                format!("http://127.0.0.1:{}/s/{token}", self.port)
+            })
+            .map_err(|error| error.to_string())
     }
 
     /// Take chunks for `file` at the address answered, until
@@ -187,26 +217,26 @@ impl LocalRelay {
     }
 }
 
-async fn accept(
-    listener: std::net::TcpListener,
+/// What every connection is served from.
+#[derive(Clone)]
+struct Serving {
     targets: Arc<Mutex<HashMap<String, Target>>>,
     uploads: Uploads,
-) {
+    streams: Streams,
+    client: reqwest::Client,
+}
+
+async fn accept(listener: std::net::TcpListener, serving: Serving) {
     let Ok(listener) = TcpListener::from_std(listener) else {
-        return;
-    };
-    let Some(client) = client() else {
         return;
     };
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             continue;
         };
-        let targets = targets.clone();
-        let uploads = uploads.clone();
-        let client = client.clone();
+        let serving = serving.clone();
         tokio::spawn(async move {
-            let _ = serve(stream, &targets, &uploads, &client).await;
+            let _ = serve(stream, &serving).await;
         });
     }
 }
@@ -231,12 +261,7 @@ fn client() -> Option<reqwest::Client> {
 /// One request per connection: the player is on the same device, so a new
 /// connection costs nothing, and closing after each response keeps the
 /// parsing to a request head.
-async fn serve(
-    stream: TcpStream,
-    targets: &Mutex<HashMap<String, Target>>,
-    uploads: &Uploads,
-    client: &reqwest::Client,
-) -> std::io::Result<()> {
+async fn serve(stream: TcpStream, serving: &Serving) -> std::io::Result<()> {
     let (reader, mut writer) = stream.into_split();
     let Some((request, mut body)) = read_head(reader).await? else {
         return Ok(());
@@ -250,21 +275,26 @@ async fn serve(
             .await;
     }
     if request.method == "PUT" {
-        let status = receive_chunk(&request, &mut body, uploads).await;
+        let status = receive_chunk(&request, &mut body, &serving.uploads).await;
         return respond(&mut writer, status).await;
     }
     if request.method != "GET" && request.method != "HEAD" {
         return respond(&mut writer, "405 Method Not Allowed").await;
     }
-    let target = request
-        .path
-        .strip_prefix("/s/")
-        .and_then(|token| targets.lock().ok()?.get(token).cloned());
+    let token = request.path.strip_prefix("/s/").unwrap_or_default();
+    if serving.streams.has(token) {
+        return sabr_range(&mut writer, &request, token, &serving.streams).await;
+    }
+    let target = serving
+        .targets
+        .lock()
+        .ok()
+        .and_then(|targets| targets.get(token).cloned());
     let Some(target) = target else {
         return respond(&mut writer, "404 Not Found").await;
     };
 
-    let mut upstream = client.get(&target.url);
+    let mut upstream = serving.client.get(&target.url);
     for header in &target.headers {
         upstream = upstream.header(&header.name, &header.value);
     }
@@ -312,6 +342,37 @@ async fn serve(
             // player sees as a failed request and retries.
             Ok(Err(_)) | Err(_) => break,
         }
+    }
+    writer.shutdown().await
+}
+
+/// A byte range of a SABR format, as a server holding the file would answer.
+async fn sabr_range(
+    writer: &mut tokio::net::tcp::OwnedWriteHalf,
+    request: &RequestHead,
+    token: &str,
+    streams: &Streams,
+) -> std::io::Result<()> {
+    let served = match streams.read(token, request.range.as_deref()).await {
+        Ok(served) => served,
+        Err(error) => {
+            // The reason phrase carries the reason: the page's log shows it.
+            let reason = error.to_string().replace(char::is_control, " ");
+            return respond(writer, &format!("{} {reason}", sabr::status(&error))).await;
+        }
+    };
+    let last = served.start + served.bytes.len() as u64 - 1;
+    let head = format!(
+        "HTTP/1.1 206 Partial Content\r\n{CORS}Connection: close\r\ncontent-type: {}\r\n\
+         content-length: {}\r\ncontent-range: bytes {}-{last}/{}\r\naccept-ranges: bytes\r\n\r\n",
+        served.mime_type,
+        served.bytes.len(),
+        served.start,
+        served.length,
+    );
+    writer.write_all(head.as_bytes()).await?;
+    if request.method != "HEAD" {
+        writer.write_all(&served.bytes).await?;
     }
     writer.shutdown().await
 }
@@ -536,6 +597,27 @@ mod tests {
         );
 
         let guessed = base.rsplit_once('/').unwrap().0.to_string() + "/0";
+        assert_eq!(client.get(guessed).send().await.unwrap().status(), 404);
+    }
+
+    #[tokio::test]
+    async fn a_sabr_track_is_served_beside_the_plain_ones() {
+        let relay = relay().unwrap();
+        let source = relay
+            .register_sabr(&crate::sabr::tests::source("visionos", false))
+            .unwrap();
+        let client = reqwest::Client::new();
+        // Asked for a range its file does not have, so YouTube is not asked.
+        for (range, status) in [(None, 416), (Some("bytes=9000-"), 416)] {
+            let mut request = client.get(&source.tracks[0].url);
+            if let Some(range) = range {
+                request = request.header("Range", range);
+            }
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()["access-control-allow-origin"], "*");
+        }
+        let guessed = source.tracks[0].url.replace("/s/", "/s/0");
         assert_eq!(client.get(guessed).send().await.unwrap().status(), 404);
     }
 
