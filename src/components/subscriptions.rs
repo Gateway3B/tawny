@@ -6,10 +6,10 @@ use crate::{
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{Check, Pencil, Plus, Sparkles, Tags, Trash2, Users};
 use g3_ui::{
-    Avatar, AvatarSize, BottomSheet, Button, ButtonExpand, ButtonFill, Card, Checkbox, Color,
-    Content, ControlSize, EmptyState, Grid, GridColumns, InfiniteScroll, Input, Item, ItemDetail,
-    List, ListLines, ListVariant, Modal, Searchbar, Skeleton, SkeletonShape, Space, Stack,
-    StackAlign, Text, TextTone, TextVariant,
+    Avatar, AvatarSize, BottomSheet, Button, ButtonExpand, ButtonFill, ButtonType, Card, Checkbox,
+    Color, Content, ControlSize, EmptyState, Grid, GridColumns, InfiniteScroll, Input, Item,
+    ItemDetail, List, ListLines, ListVariant, Modal, Searchbar, Skeleton, SkeletonShape, Space,
+    Stack, StackAlign, Text, TextTone, TextVariant,
 };
 use std::collections::HashSet;
 
@@ -636,31 +636,37 @@ pub fn Subscriptions() -> Element {
                     Button { fill: ButtonFill::Clear, onclick: move |_| name_dialog_open.set(false), "Cancel" }
                     Button {
                         disabled: group_name().trim().is_empty(),
-                        onclick: move |_| {
-                            let name = group_name().trim().to_string();
-                            if name.is_empty() { return; }
-                            match renaming.peek().clone() {
-                                Some(group_id) => {
-                                    if app_state.rename_subscription_group(&group_id, &name) {
-                                        app_state.show_toast(format!("Renamed to {name}"), Color::Success);
-                                    }
-                                }
-                                None => {
-                                    app_state.create_subscription_group(name.clone(), Vec::new());
-                                    app_state.show_toast(format!("Created {name}"), Color::Success);
-                                }
-                            }
-                            group_name.set(String::new());
-                            name_dialog_open.set(false);
-                        },
+                        button_type: ButtonType::Submit,
+                        "form": "name-group",
                         if is_renaming { "Save" } else { "Create" }
                     }
                 },
-                Input {
-                    label: "Group name",
-                    value: group_name,
-                    placeholder: "Documentaries",
-                    autofocus: true,
+                form {
+                    id: "name-group",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        let name = group_name().trim().to_string();
+                        if name.is_empty() { return; }
+                        match renaming.peek().clone() {
+                            Some(group_id) => {
+                                if app_state.rename_subscription_group(&group_id, &name) {
+                                    app_state.show_toast(format!("Renamed to {name}"), Color::Success);
+                                }
+                            }
+                            None => {
+                                app_state.create_subscription_group(name.clone(), Vec::new());
+                                app_state.show_toast(format!("Created {name}"), Color::Success);
+                            }
+                        }
+                        group_name.set(String::new());
+                        name_dialog_open.set(false);
+                    },
+                    Input {
+                        label: "Group name",
+                        value: group_name,
+                        placeholder: "Documentaries",
+                        autofocus: true,
+                    }
                 }
             }
         }

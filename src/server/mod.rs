@@ -1645,6 +1645,73 @@ mod tests {
         assert_eq!(stored[0].view_count, "12K views");
     }
 
+    /// A recommendation often names neither the channel nor the length. Stored
+    /// as it came, it took a followed channel's upload out of the feed.
+    #[tokio::test]
+    async fn a_recommendation_keeps_what_is_known_about_an_upload() {
+        let state = AppServerState::initialize().await.unwrap();
+        let _owner = test_owner(&state).await;
+        let known = Video {
+            id: "recommended".into(),
+            title: "An upload".into(),
+            channel_id: "UC-followed-channel".into(),
+            channel_name: "Followed".into(),
+            thumbnail_url: String::new(),
+            published_at: "2026-08-12T12:00:00Z".into(),
+            duration_seconds: 54,
+            view_count: "7.5K views".into(),
+            progress_seconds: 0,
+            watched: false,
+            is_live: false,
+            is_short: true,
+            audio_only: false,
+            channel_avatar_url: None,
+        };
+        let recommended = Video {
+            channel_id: super::fallback_channel_id("Unknown channel"),
+            channel_name: String::new(),
+            published_at: "From YouTube".into(),
+            duration_seconds: 0,
+            view_count: String::new(),
+            is_short: false,
+            ..known.clone()
+        };
+        let stored = async || {
+            let rows: Vec<DbVideo> = state
+                .db
+                .query("SELECT * FROM video WHERE video_id = $video_id")
+                .bind(("video_id", "recommended"))
+                .await
+                .unwrap()
+                .take(0)
+                .unwrap();
+            Video::from(rows.into_iter().next().unwrap())
+        };
+
+        // Nothing is known yet: the gaps are stored as gaps.
+        state
+            .upsert_feed_video(&recommended, super::video_sort_key(&recommended))
+            .await
+            .unwrap();
+        assert_eq!(stored().await.duration_seconds, 0);
+
+        state
+            .upsert_feed_video(&known, super::video_sort_key(&known))
+            .await
+            .unwrap();
+        state
+            .upsert_feed_video(&recommended, super::video_sort_key(&recommended))
+            .await
+            .unwrap();
+        let kept = stored().await;
+        assert_eq!(kept.channel_id, known.channel_id);
+        assert_eq!(kept.channel_name, known.channel_name);
+        assert_eq!(kept.duration_seconds, known.duration_seconds);
+        assert_eq!(kept.view_count, known.view_count);
+        assert_eq!(kept.published_at, known.published_at);
+        assert!(kept.is_short);
+    }
+
     /// Channels are chosen by where the gaps actually are. Picking them any
     /// other way spends the refresh budget on channels that are already filled.
     #[tokio::test]

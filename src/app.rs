@@ -236,25 +236,33 @@ fn resolved_appearance(appearance: Appearance, system_dark: Option<bool>) -> App
 fn ThemedApp() -> Element {
     let app_state = use_context::<AppState>();
     let settings = app_state.settings();
-    // Once: changing the system theme recreates the Android Activity, which
-    // starts the app over.
-    let system_dark = use_hook(system_dark);
-    let appearance = resolved_appearance(settings.appearance, system_dark);
+    let system_dark = use_signal(system_dark);
+    // The app keeps running when the system theme changes, so the answer from
+    // the start goes stale unless it is followed.
+    #[cfg(any(target_os = "android", feature = "hosted-page"))]
+    use_future(move || async move {
+        let mut system_dark = system_dark;
+        let system = g3_native_plugins::SystemAppearance::new();
+        while let Some(dark) = system.dark_changed().await {
+            system_dark.set(Some(dark));
+        }
+    });
+    let appearance = resolved_appearance(settings.appearance, system_dark());
     use_browser_history_transitions::<Route>();
 
-    // `Auto` leaves the components on their own detection, which is the right
-    // answer for a packaged build.
+    // `Auto` names the platform's look too: without one, the wrapper keeps the
+    // look chosen last until the app is started again.
     let component_mode = match settings.platform_style {
-        PlatformStyle::Auto => None,
-        PlatformStyle::Ios => Some(ComponentMode::Ios),
-        PlatformStyle::Material => Some(ComponentMode::Md),
+        PlatformStyle::Auto => g3_ui::detect_platform_mode(),
+        PlatformStyle::Ios => ComponentMode::Ios,
+        PlatformStyle::Material => ComponentMode::Md,
     };
-    // The wrapper's `mode` sets the components and the navigation's motion,
-    // but Auto passes none, so the global mode still has to follow the
-    // setting. Read from the signal, not the `settings` copy above. Settings hydrate from local storage after the first render, and
-    // an effect that reads no signal runs exactly once: it applied the default
-    // and never saw the saved style, so the components switched to iOS while
-    // every transition stayed Material.
+    // The wrapper's `mode` sets the components and the navigation's motion;
+    // the global mode has to follow the setting as well. Read from the signal,
+    // not the `settings` copy above. Settings hydrate from local storage after
+    // the first render, and an effect that reads no signal runs exactly once:
+    // it applied the default and never saw the saved style, so the components
+    // switched to iOS while every transition stayed Material.
     use_effect(move || match app_state.settings.read().platform_style {
         PlatformStyle::Auto => g3_ui::init_auto_mode(),
         PlatformStyle::Ios => g3_ui::set_mode(ComponentMode::Ios),
@@ -270,7 +278,7 @@ fn ThemedApp() -> Element {
         // taken at render time pinned the root to the default dark background,
         // so light mode kept a dark page wherever the root showed through.
         let chosen = app_state.settings.read().appearance;
-        let background = tawny_theme(resolved_appearance(chosen, system_dark))
+        let background = tawny_theme(resolved_appearance(chosen, system_dark()))
             .bg
             .clone();
         spawn(async move {

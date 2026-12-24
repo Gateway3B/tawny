@@ -18,7 +18,7 @@ dioxus = { version = "=0.8.0-alpha.4", features = ["router", "fullstack"] }
 dioxus-fullstack = "=0.8.0-alpha.4"
 dioxus-icons = "=0.2.0-alpha.4"
 g3-route-transitions = { version = "0.7", features = ["native-back"] }
-g3-native-plugins = { version = "0.7.1", features = ["external-url", "appearance", "back-button", "clipboard", "deep-links", "media", "safe-area", "storage"] }
+g3-native-plugins = { version = "0.7.1", features = ["external-url", "appearance", "back-button", "clipboard", "deep-links", "file-sharing", "media", "safe-area", "storage"] }
 g3-ui = { version = "0.9", features = ["transitions"] }
 g3-auth = { version = "0.8.1", features = ["record-id"] }
 g3-cache = "0.3"

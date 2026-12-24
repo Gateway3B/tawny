@@ -13,8 +13,8 @@
 
 use dioxus::prelude::*;
 use g3_ui::{
-    Button, ButtonExpand, ButtonFill, Card, Color, Content, ContentWidth, Header, HeadingLevel,
-    Input, InputType, Space, Stack, Text, TextTone, use_alert,
+    Button, ButtonExpand, ButtonFill, ButtonType, Card, Color, Content, ContentWidth, Header,
+    HeadingLevel, Input, InputType, Space, Stack, Text, TextTone, use_alert,
 };
 
 use crate::{
@@ -116,7 +116,7 @@ fn use_server_address_field() -> Signal<String> {
 /// client only: the server renders the web's answer, which is no.
 fn use_device_backend_available() -> Signal<bool> {
     let mut available = use_signal(|| false);
-    use_effect(move || available.set(server_url::DEVICE_BACKEND_AVAILABLE));
+    use_effect(move || available.set(server_url::device_backend_available()));
     available
 }
 
@@ -189,39 +189,44 @@ fn BackendSetupScreen(connecting: bool, on_saved: EventHandler<()>) -> Element {
                 Card {
                     title: "Connect to a Tawny server",
                     heading_level: if device_available() { HeadingLevel::H2 } else { HeadingLevel::H1 },
-                    Stack {
-                        Text { tone: TextTone::Secondary,
-                            if device_available() {
-                                "A server you or someone you trust runs keeps one library for all your devices. Enter its address."
-                            } else {
-                                "Tawny stores your subscriptions and history on a server you or someone you trust runs. Enter its address to begin."
+                    form {
+                        novalidate: true,
+                        onsubmit: move |event| {
+                            event.prevent_default();
+                            if connecting { return; }
+                            error.set(String::new());
+                            chose_device.set(false);
+                            match server_url::set_backend_url(&url()) {
+                                Some(_) => on_saved.call(()),
+                                None => error.set(
+                                    "Enter a full address, including http:// or https://.".into(),
+                                ),
                             }
-                        }
-                        Input {
-                            label: "Server address",
-                            value: url,
-                            input_type: InputType::Url,
-                            placeholder: "https://tawny.example",
-                            error: Some(error()).filter(|message| !message.is_empty()),
-                            oninput: move |_| error.set(String::new()),
-                        }
-
-                        Button {
-                            expand: ButtonExpand::Block,
-                            fill: if device_available() { ButtonFill::Outline } else { ButtonFill::Solid },
-                            loading: connecting && !chose_device(),
-                            onclick: move |_| {
-                                if connecting { return; }
-                                error.set(String::new());
-                                chose_device.set(false);
-                                match server_url::set_backend_url(&url()) {
-                                    Some(_) => on_saved.call(()),
-                                    None => error.set(
-                                        "Enter a full address, including http:// or https://.".into(),
-                                    ),
+                        },
+                        Stack {
+                            Text { tone: TextTone::Secondary,
+                                if device_available() {
+                                    "A server you or someone you trust runs keeps one library for all your devices. Enter its address."
+                                } else {
+                                    "Tawny stores your subscriptions and history on a server you or someone you trust runs. Enter its address to begin."
                                 }
-                            },
-                            if connecting && !chose_device() { "Connecting…" } else { "Connect" }
+                            }
+                            Input {
+                                label: "Server address",
+                                value: url,
+                                input_type: InputType::Url,
+                                placeholder: "https://tawny.example",
+                                error: Some(error()).filter(|message| !message.is_empty()),
+                                oninput: move |_| error.set(String::new()),
+                            }
+
+                            Button {
+                                expand: ButtonExpand::Block,
+                                fill: if device_available() { ButtonFill::Outline } else { ButtonFill::Solid },
+                                loading: connecting && !chose_device(),
+                                button_type: ButtonType::Submit,
+                                if connecting && !chose_device() { "Connecting…" } else { "Connect" }
+                            }
                         }
                     }
                 }
@@ -276,28 +281,10 @@ fn AccountForm(account: crate::models::Account) -> Element {
                     }
                 }
                 if is_guest || signing_in() {
-                    Input {
-                        label: "Email",
-                        value: email,
-                        input_type: InputType::Email,
-                        autocomplete: "username",
-                        oninput: move |_| error.set(String::new()),
-                    }
-                    Input {
-                        label: "Password",
-                        value: password,
-                        input_type: InputType::Password,
-                        // Tells a password manager to offer a new suggestion
-                        // when this is a sign-up and the stored one when it is not.
-                        autocomplete: if upgrade { "new-password" } else { "current-password" },
-                        error: Some(error()).filter(|message| !message.is_empty()),
-                        oninput: move |_| error.set(String::new()),
-                    }
-
-                    Button {
-                        expand: ButtonExpand::Block,
-                        loading: busy(),
-                        onclick: move |_| {
+                    form {
+                        novalidate: true,
+                        onsubmit: move |event| {
+                            event.prevent_default();
                             if *busy.peek() || !session.matches(&registration_owner) { return; }
                             let reviewed_owner = registration_owner.clone();
                             // Validated here first so the field-level rules in
@@ -350,7 +337,32 @@ fn AccountForm(account: crate::models::Account) -> Element {
                                 busy.set(false);
                             });
                         },
-                        if upgrade { "Create account" } else { "Sign in" }
+                        Stack {
+                            Input {
+                                label: "Email",
+                                value: email,
+                                input_type: InputType::Email,
+                                autocomplete: "username",
+                                oninput: move |_| error.set(String::new()),
+                            }
+                            Input {
+                                label: "Password",
+                                value: password,
+                                input_type: InputType::Password,
+                                // Tells a password manager to offer a new suggestion
+                                // when this is a sign-up and the stored one when it is not.
+                                autocomplete: if upgrade { "new-password" } else { "current-password" },
+                                error: Some(error()).filter(|message| !message.is_empty()),
+                                oninput: move |_| error.set(String::new()),
+                            }
+
+                            Button {
+                                expand: ButtonExpand::Block,
+                                loading: busy(),
+                                button_type: ButtonType::Submit,
+                                if upgrade { "Create account" } else { "Sign in" }
+                            }
+                        }
                     }
                     if is_guest {
                         Button {
@@ -477,44 +489,40 @@ pub fn BackendSettings() -> Element {
         PendingLibrary {}
         if on_device() {
             Card { title: "Library", subtitle: "On this device",
-                Stack { gap: Space::Md,
-                    Text { tone: TextTone::Secondary,
-                        "Your subscriptions, playlists and history are kept on this device. Move them to a Tawny server to use them on your other devices too."
-                    }
-                    Input {
-                        label: "Server address",
-                        value: url,
-                        input_type: InputType::Url,
-                        placeholder: "https://tawny.example",
-                        error: Some(error()).filter(|message| !message.is_empty()),
-                        oninput: move |_| error.set(String::new()),
-                    }
-                    Button {
-                        expand: ButtonExpand::Block,
-                        loading: moving(),
-                        onclick: move |_| move_to(library_move::Destination::Server(url())),
-                        "Move to this server"
+                form {
+                    novalidate: true,
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        move_to(library_move::Destination::Server(url()));
+                    },
+                    Stack { gap: Space::Md,
+                        Text { tone: TextTone::Secondary,
+                            "Your subscriptions, playlists and history are kept on this device. Move them to a Tawny server to use them on your other devices too."
+                        }
+                        Input {
+                            label: "Server address",
+                            value: url,
+                            input_type: InputType::Url,
+                            placeholder: "https://tawny.example",
+                            error: Some(error()).filter(|message| !message.is_empty()),
+                            oninput: move |_| error.set(String::new()),
+                        }
+                        Button {
+                            expand: ButtonExpand::Block,
+                            loading: moving(),
+                            button_type: ButtonType::Submit,
+                            "Move to this server"
+                        }
                     }
                 }
             }
         } else {
             Card { title: "Server",
                 Stack { gap: Space::Md,
-                    Input {
-                        label: "Server address",
-                        value: url,
-                        input_type: InputType::Url,
-                        error: Some(error()).filter(|message| !message.is_empty()),
-                        oninput: move |_| {
-                            error.set(String::new());
-                        },
-                    }
-
-                    Button {
-                        fill: ButtonFill::Outline,
-                        color: Color::Neutral,
-                        expand: ButtonExpand::Block,
-                        onclick: move |_| {
+                    form {
+                        novalidate: true,
+                        onsubmit: move |event| {
+                            event.prevent_default();
                             match server_url::set_backend_url(&url()) {
                                 Some(_) => {
                                     app_state.forget_account();
@@ -525,7 +533,25 @@ pub fn BackendSettings() -> Element {
                                 ),
                             }
                         },
-                        "Save and reconnect"
+                        Stack {
+                            Input {
+                                label: "Server address",
+                                value: url,
+                                input_type: InputType::Url,
+                                error: Some(error()).filter(|message| !message.is_empty()),
+                                oninput: move |_| {
+                                    error.set(String::new());
+                                },
+                            }
+
+                            Button {
+                                fill: ButtonFill::Outline,
+                                color: Color::Neutral,
+                                expand: ButtonExpand::Block,
+                                button_type: ButtonType::Submit,
+                                "Save and reconnect"
+                            }
+                        }
                     }
 
                     if device_available() {

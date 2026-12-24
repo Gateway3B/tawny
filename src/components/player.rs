@@ -1454,49 +1454,50 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                                     code { class: "player-stage-detail", "{detail}" }
                                 }
                             }
-                            Button {
-                                fill: ButtonFill::Outline,
-                                color: Color::Neutral,
-                                size: ControlSize::Sm,
-                                start: rsx! { Copy { size: 15 } },
-                                onclick: {
-                                    let report = failure.report(&video.id);
-                                    move |_| {
-                                        let report = report.clone();
-                                        spawn(async move {
-                                            match clipboard.copy_to_clipboard(report).await {
-                                                Ok(()) => app_state.show_toast("Error copied", Color::Success),
-                                                Err(error) => app_state.show_toast(error, Color::Warning),
-                                            }
-                                        });
-                                    }
-                                },
-                                "Copy error"
+                            // One row on most phones, whose stage is short.
+                            div { class: "player-stage-actions",
+                                Button {
+                                    fill: ButtonFill::Solid,
+                                    onclick: move |_| {
+                                        playback_failed.set(false);
+                                        stale_session_for.set(Some(retried_video_id.clone()));
+                                        auto_retries.set(0);
+                                        resolve_nonce += 1;
+                                        // Rewinding to zero both re-runs the
+                                        // resolver and restores the retry budget.
+                                        playback_attempt.set(0);
+                                    },
+                                    "Try again"
+                                }
+                                Button {
+                                    fill: ButtonFill::Outline,
+                                    color: Color::Neutral,
+                                    size: ControlSize::Sm,
+                                    start: rsx! { Copy { size: 15 } },
+                                    onclick: {
+                                        let report = failure.report(&video.id);
+                                        move |_| {
+                                            let report = report.clone();
+                                            spawn(async move {
+                                                match clipboard.copy_to_clipboard(report).await {
+                                                    Ok(()) => app_state.show_toast("Error copied", Color::Success),
+                                                    Err(error) => app_state.show_toast(error, Color::Warning),
+                                                }
+                                            });
+                                        }
+                                    },
+                                    "Copy error"
+                                }
+                                Button {
+                                    fill: ButtonFill::Outline,
+                                    color: Color::Neutral,
+                                    size: ControlSize::Sm,
+                                    onclick: move |_| use_embed.set(true),
+                                    "Use YouTube embed"
+                                }
                             }
                         }
                     }
-                        div { class: "player-stage-actions",
-                            Button {
-                                fill: ButtonFill::Solid,
-                                onclick: move |_| {
-                                    playback_failed.set(false);
-                                    stale_session_for.set(Some(retried_video_id.clone()));
-                                    auto_retries.set(0);
-                                    resolve_nonce += 1;
-                                    // Rewinding to zero both re-runs the
-                                    // resolver and restores the retry budget.
-                                    playback_attempt.set(0);
-                                },
-                                "Try again"
-                            }
-                            Button {
-                                fill: ButtonFill::Outline,
-                                color: Color::Neutral,
-                                size: ControlSize::Sm,
-                                onclick: move |_| use_embed.set(true),
-                                "Use YouTube embed"
-                            }
-                        }
                     }
                 }
                 // The attached control bar carries its own Back, but it only

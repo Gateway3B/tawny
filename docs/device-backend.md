@@ -100,7 +100,8 @@ the case beside an app. If the backend fails to start, every request answers
 - **The web app** cannot keep a library on the device: a page cannot run a
   server, and YouTube does not answer a page's requests. The setup screen only
   offers it in the desktop and mobile apps.
-- **iOS** builds the host side but nothing yet packages the library.
+- **iOS** builds the host side but nothing yet packages the library, so the
+  app does not offer it (`server_url::device_backend_available`).
 
 ## Moving a library
 

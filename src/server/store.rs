@@ -144,6 +144,12 @@ impl AppServerState {
         Ok((kept, sort))
     }
 
+    /// Store an upload as a listing or the watch page describes it.
+    ///
+    /// A listing may leave things out: a recommendation often names neither
+    /// the channel nor the length. What it leaves out keeps the stored value.
+    /// Written over it, opening one film took the uploads next to it out of
+    /// the feed, which looks for its channels and skips unknown lengths.
     pub(crate) async fn upsert_feed_video(
         &self,
         video: &Video,
@@ -157,15 +163,15 @@ impl AppServerState {
                 r#"UPSERT type::record('video', $record_key) SET
                     video_id = $video_id,
                     title = $title,
-                    channel_id = $channel_id,
-                    channel_name = $channel_name,
+                    channel_id = IF $channel_known THEN $channel_id ELSE channel_id ?? $channel_id END,
+                    channel_name = IF $channel_name = "" THEN channel_name ?? "" ELSE $channel_name END,
                     thumbnail_url = $thumbnail_url,
                     published_at = $published_at,
                     published_sort = $published_sort,
-                    duration_seconds = $duration_seconds,
-                    view_count = $view_count,
                     is_live = $is_live,
-                    is_short = $is_short,
+                    is_short = IF $duration_seconds = 0 AND duration_seconds > 0 THEN is_short ELSE $is_short END,
+                    duration_seconds = IF $duration_seconds = 0 THEN duration_seconds ?? 0 ELSE $duration_seconds END,
+                    view_count = IF $view_count = "" THEN view_count ?? "" ELSE $view_count END,
                     first_seen_sort = first_seen_sort ?? $first_seen;
                 {FEED_SORT_STATEMENT}"#
             ))
@@ -175,6 +181,10 @@ impl AppServerState {
             .bind(("late_window", FEED_LATE_WINDOW_SECONDS))
             .bind(("video_id", video.id.clone()))
             .bind(("title", video.title.clone()))
+            .bind((
+                "channel_known",
+                !video.channel_id.starts_with(DISCOVERED_CHANNEL),
+            ))
             .bind(("channel_id", video.channel_id.clone()))
             .bind(("channel_name", video.channel_name.clone()))
             .bind(("thumbnail_url", video.thumbnail_url.clone()))

@@ -17,33 +17,76 @@ use g3_ui::{
     SelectOption, SelectWidth, Space, Stack, Text, TextVariant, Toggle,
 };
 
-/// Hand a generated file to the browser.
+/// Hand a generated file to the viewer, and answer whether it went anywhere.
 ///
-/// The export is built in Rust, so there is no URL to link to; a Blob and a
-/// synthetic anchor click is the only way to produce a real download. The
-/// object URL is revoked on the next tick, once the click has been dispatched.
-fn download_text_file(file_name: &str, mime_type: &str, contents: String) {
-    let file_name = serde_json::to_string(file_name).unwrap_or_else(|_| "\"export.txt\"".into());
-    let mime_type = serde_json::to_string(mime_type).unwrap_or_else(|_| "\"text/plain\"".into());
-    let contents = serde_json::to_string(&contents).unwrap_or_else(|_| "\"\"".into());
-    spawn(async move {
-        let script = format!(
-            r#"
-            const blob = new Blob([{contents}], {{ type: {mime_type} }});
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = {file_name};
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 0);
-            dioxus.send(true);
-            "#
-        );
-        let mut eval = document::eval(&script);
-        let _ = eval.recv::<bool>().await;
-    });
+/// The phone apps open the share sheet, because their WebViews ignore a
+/// download link. A browser, and a desktop app's page, download it.
+async fn hand_over_file(
+    file_name: &str,
+    mime_type: &str,
+    contents: String,
+) -> Result<bool, String> {
+    #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+    {
+        use g3_native_plugins::{FileSharing, SharedFile};
+
+        let file = SharedFile::from_bytes(file_name, mime_type, contents);
+        #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+        let phone = crate::hosted_page::host_is_android() || crate::hosted_page::host_is_ios();
+        #[cfg(not(all(feature = "hosted-page", target_arch = "wasm32")))]
+        let phone = cfg!(any(target_os = "android", target_os = "ios"));
+        let handed = if phone {
+            FileSharing.share_file(file).await
+        } else {
+            FileSharing.save_file(file).await
+        };
+        handed.map(|outcome| outcome.is_done())
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+    {
+        download_in_page(file_name, mime_type, &contents).await
+    }
+}
+
+/// The desktop app's way: there is no URL to link to, so a Blob and a synthetic
+/// anchor click make the download. The object URL is revoked on the next tick,
+/// once the click has been dispatched.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+async fn download_in_page(
+    file_name: &str,
+    mime_type: &str,
+    contents: &str,
+) -> Result<bool, String> {
+    let quoted = |text: &str| serde_json::to_string(text).map_err(|error| error.to_string());
+    let (file_name, mime_type) = (quoted(file_name)?, quoted(mime_type)?);
+    let contents = quoted(contents)?;
+    let script = format!(
+        r#"
+        const blob = new Blob([{contents}], {{ type: {mime_type} }});
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = {file_name};
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+        dioxus.send(true);
+        "#
+    );
+    document::eval(&script)
+        .recv::<bool>()
+        .await
+        .map_err(|_| "Couldn't save the file.".to_string())
+}
+
+fn exported_message(subscriptions: usize, format: SubscriptionFormat) -> String {
+    let noun = if subscriptions == 1 {
+        "subscription"
+    } else {
+        "subscriptions"
+    };
+    format!("Exported {subscriptions} {noun} as {}", format.label())
 }
 
 /// The languages offered for audio dubs and for captions.
@@ -517,11 +560,15 @@ fn SubscriptionTransferCard() -> Element {
                                     &viewer.subscriptions,
                                     &viewer.subscription_groups,
                                 );
-                                download_text_file(format.file_name(), format.mime_type(), contents);
-                                app_state.show_toast(
-                                    format!("Exported {subscribed} subscriptions as {}", format.label()),
-                                    Color::Success,
-                                );
+                                spawn(async move {
+                                    let handed = hand_over_file(format.file_name(), format.mime_type(), contents).await;
+                                    match handed {
+                                        Ok(true) => app_state.show_toast(exported_message(subscribed, format), Color::Success),
+                                        // Closed without choosing: nothing to report.
+                                        Ok(false) => {}
+                                        Err(error) => app_state.show_toast(error, Color::Danger),
+                                    }
+                                });
                             },
                             "{format.label()}"
                         }

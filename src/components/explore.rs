@@ -115,11 +115,16 @@ pub fn Explore() -> Element {
             })
             .and_then(|remote| remote.next_page.clone())
     };
-    let has_next_page = results.read().as_ref().is_some_and(|remote| {
-        remote.next_page.is_some()
-            && remote.query.trim().eq_ignore_ascii_case(search().trim())
+    // Whether the page shows the server's results for what is typed.
+    let searched_online = results.read().as_ref().is_some_and(|remote| {
+        remote.query.trim().eq_ignore_ascii_case(search().trim())
             && filter.narrows(results_filter())
     });
+    let has_next_page = searched_online
+        && results
+            .read()
+            .as_ref()
+            .is_some_and(|remote| remote.next_page.is_some());
 
     let (loading, result_count, remaining) = {
         let shown = shown.read();
@@ -247,7 +252,8 @@ pub fn Explore() -> Element {
                 }
                 if !needle.read().is_empty() {
                     Text { tone: TextTone::Secondary,
-                        "{result_count} results for “{search_value}”. Press Enter to search online."
+                        "{result_count} results for “{search_value}”."
+                        if !searched_online { " Press Enter to search online." }
                     }
                 }
                 if !shown.read().channels.is_empty() {

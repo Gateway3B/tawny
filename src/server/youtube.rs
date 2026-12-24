@@ -453,10 +453,13 @@ pub(crate) fn extract_chapters(description: &str) -> Vec<VideoChapter> {
     }
 }
 
+/// Starts the id of a channel that YouTube didn't name.
+pub(crate) const DISCOVERED_CHANNEL: &str = "discovered-";
+
 pub(crate) fn fallback_channel_id(name: &str) -> String {
     let mut hasher = DefaultHasher::new();
     name.hash(&mut hasher);
-    format!("discovered-{:x}", hasher.finish())
+    format!("{DISCOVERED_CHANNEL}{:x}", hasher.finish())
 }
 
 pub(crate) fn compact_count(value: i64, suffix: &str) -> String {

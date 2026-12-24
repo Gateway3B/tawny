@@ -340,6 +340,10 @@ html:not([data-route-transition="present-sheet"])
   overscroll-behavior: contain;
   color: rgba(255, 255, 255, 0.86);
   text-align: center;
+  /* The stage is black in the light theme too, and an outline button took the
+     theme's dark ink. */
+  --g3-color-text: rgba(255, 255, 255, 0.86);
+  --g3-color-border: rgba(255, 255, 255, 0.4);
 }
 
 .player-stage-status p {
@@ -504,6 +508,9 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   .player-stage-status {
     gap: 0.5rem;
     padding: 0.75rem 1rem;
+  }
+  .player-stage-actions {
+    gap: 0.4rem;
   }
 }
 
@@ -1841,7 +1848,12 @@ html[data-android-pip="true"] .persistent-player-stage iframe {
 
 #tawny-player:fullscreen .player-controls-top,
 #tawny-player.is-fullscreen .player-controls-top {
-  padding-top: max(0.45rem, var(--g3-safe-area-top, env(safe-area-inset-top)));
+  /* iOS draws its own buttons to leave fullscreen over the page's top. */
+  padding-top: max(
+    0.45rem,
+    var(--g3-safe-area-top, env(safe-area-inset-top)),
+    env(fullscreen-inset-top, 0px)
+  );
   padding-right: max(0.65rem, var(--g3-safe-area-right, env(safe-area-inset-right)));
   padding-left: max(0.65rem, var(--g3-safe-area-left, env(safe-area-inset-left)));
 }

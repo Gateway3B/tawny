@@ -57,14 +57,21 @@ const BACKEND_MODE_KEY: &str = "tawny.backend-mode";
 
 /// Whether this build can run its backend on the device (see
 /// `crate::device_backend`). The web cannot: a browser page cannot run a
-/// server, and YouTube does not answer a page's requests.
-pub const DEVICE_BACKEND_AVAILABLE: bool = cfg!(any(
-    all(
-        not(feature = "server"),
-        any(feature = "desktop", feature = "mobile")
-    ),
-    feature = "hosted-page"
-));
+/// server, and YouTube does not answer a page's requests. Nor can iOS yet:
+/// nothing packages the backend into that app.
+pub fn device_backend_available() -> bool {
+    let build = cfg!(any(
+        all(
+            not(feature = "server"),
+            any(feature = "desktop", feature = "mobile"),
+            not(target_os = "ios")
+        ),
+        feature = "hosted-page"
+    ));
+    #[cfg(all(feature = "hosted-page", target_arch = "wasm32"))]
+    let build = build && !crate::hosted_page::host_is_ios();
+    build
+}
 
 /// Trim a URL into the form the server functions want: an origin with no
 /// trailing slash.
@@ -113,7 +120,7 @@ pub fn server_backend_url() -> Option<String> {
 
 /// Whether the viewer chose to keep their library on this device.
 pub fn uses_device_backend() -> bool {
-    DEVICE_BACKEND_AVAILABLE && stored(BACKEND_MODE_KEY).as_deref() == Some("device")
+    device_backend_available() && stored(BACKEND_MODE_KEY).as_deref() == Some("device")
 }
 
 /// The device backend's address, starting it on first use.

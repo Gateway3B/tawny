@@ -14,11 +14,11 @@ use dioxus_icons::lucide::{
 use g3_cache::use_cached;
 use g3_route_transitions::animated_navigate;
 use g3_ui::{
-    BottomSheet, Button, ButtonFill, Card, Chip, Color, ConfirmModal, Content, ControlSize,
-    Divider, DividerOrientation, EmptyState, Grid, GridColumns, Img, InfiniteScroll, Input, Item,
-    List, ListLines, ListVariant, Modal, ReorderEvent, ReorderHandle, ReorderItem, ReorderLayout,
-    ReorderList, SegmentButton, SegmentGroup, Shelf, Space, Spinner, Stack, StackAlign, SwipeItem,
-    Text, TextTone,
+    BottomSheet, Button, ButtonFill, ButtonType, Card, Chip, Color, ConfirmModal, Content,
+    ControlSize, Divider, DividerOrientation, EmptyState, Grid, GridColumns, Img, InfiniteScroll,
+    Input, Item, List, ListLines, ListVariant, Modal, ReorderEvent, ReorderHandle, ReorderItem,
+    ReorderLayout, ReorderList, SegmentButton, SegmentGroup, Shelf, Space, Spinner, Stack,
+    StackAlign, SwipeItem, Text, TextTone,
 };
 
 use super::{
@@ -476,18 +476,24 @@ pub fn Playlists() -> Element {
                     Button { fill: ButtonFill::Clear, onclick: move |_| rename_open.set(false), "Cancel" }
                     Button {
                         disabled: rename_name().trim().is_empty(),
-                        onclick: move |_| {
-                            let name = rename_name().trim().to_string();
-                            let Some((id, _)) = menu_target() else { return };
-                            if name.is_empty() { return; }
-                            app_state.rename_playlist(&id, name.clone());
-                            rename_open.set(false);
-                            app_state.show_toast(format!("Renamed to {name}"), Color::Success);
-                        },
+                        button_type: ButtonType::Submit,
+                        "form": "rename-playlist",
                         "Rename"
                     }
                 },
-                Input { label: "Playlist name", value: rename_name, autofocus: true }
+                form {
+                    id: "rename-playlist",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        let name = rename_name().trim().to_string();
+                        let Some((id, _)) = menu_target() else { return };
+                        if name.is_empty() { return; }
+                        app_state.rename_playlist(&id, name.clone());
+                        rename_open.set(false);
+                        app_state.show_toast(format!("Renamed to {name}"), Color::Success);
+                    },
+                    Input { label: "Playlist name", value: rename_name, autofocus: true }
+                }
             }
             ConfirmModal {
                 open: delete_open,
@@ -512,22 +518,28 @@ pub fn Playlists() -> Element {
                     Button { fill: ButtonFill::Clear, onclick: move |_| create_open.set(false), "Cancel" }
                     Button {
                         disabled: playlist_name().trim().is_empty(),
-                        onclick: move |_| {
-                            let name = playlist_name().trim().to_string();
-                            if name.is_empty() { return; }
-                            app_state.create_playlist(name.clone());
-                            playlist_name.set(String::new());
-                            create_open.set(false);
-                            app_state.show_toast(format!("Created {name}"), Color::Success);
-                        },
+                        button_type: ButtonType::Submit,
+                        "form": "create-playlist",
                         "Create"
                     }
                 },
-                Input {
-                    label: "Playlist name",
-                    value: playlist_name,
-                    placeholder: "Sunday watchlist",
-                    autofocus: true,
+                form {
+                    id: "create-playlist",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        let name = playlist_name().trim().to_string();
+                        if name.is_empty() { return; }
+                        app_state.create_playlist(name.clone());
+                        playlist_name.set(String::new());
+                        create_open.set(false);
+                        app_state.show_toast(format!("Created {name}"), Color::Success);
+                    },
+                    Input {
+                        label: "Playlist name",
+                        value: playlist_name,
+                        placeholder: "Sunday watchlist",
+                        autofocus: true,
+                    }
                 }
             }
         }

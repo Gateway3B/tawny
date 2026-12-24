@@ -4,8 +4,8 @@ use dioxus_icons::lucide::{
     Check, Copy, Download, ListPlus, Play, Plus, Rows3, Share2, Tags, Trash2,
 };
 use g3_ui::{
-    BottomSheet, Button, ButtonExpand, ButtonFill, Color, Img, Input, Item, List, ListLines,
-    ListVariant, Modal, Space, Stack, StackAlign, Text, TextTone, TextVariant, Toggle,
+    BottomSheet, Button, ButtonExpand, ButtonFill, ButtonType, Color, Img, Input, Item, List,
+    ListLines, ListVariant, Modal, Space, Stack, StackAlign, Text, TextTone, TextVariant, Toggle,
 };
 
 fn youtube_share_url(video_id: &str, with_timestamp: bool, timestamp_seconds: u64) -> String {
@@ -374,22 +374,28 @@ pub fn AppOverlays() -> Element {
 
                 Button {
                     disabled: new_group_name().trim().is_empty(),
-                    onclick: move |_| {
-                        let name = new_group_name().trim().to_string();
-                        if name.is_empty() { return; }
-                        create_group_open.set(false);
-                        let channel = new_group_channel.peek().clone();
-                        let channel_ids = channel.iter().map(|channel| channel.id.clone()).collect();
-                        app_state.create_subscription_group(name.clone(), channel_ids);
-                        match channel {
-                            Some(channel) => app_state.show_toast(format!("Added {} to {name}", channel.name), Color::Success),
-                            None => app_state.show_toast(format!("Created {name}"), Color::Success),
-                        }
-                    },
+                    button_type: ButtonType::Submit,
+                    "form": "new-group",
                     "Create"
                 }
             },
-            Input { label: "Group name", value: new_group_name, placeholder: "Documentaries", autofocus: true }
+            form {
+                id: "new-group",
+                onsubmit: move |event| {
+                    event.prevent_default();
+                    let name = new_group_name().trim().to_string();
+                    if name.is_empty() { return; }
+                    create_group_open.set(false);
+                    let channel = new_group_channel.peek().clone();
+                    let channel_ids = channel.iter().map(|channel| channel.id.clone()).collect();
+                    app_state.create_subscription_group(name.clone(), channel_ids);
+                    match channel {
+                        Some(channel) => app_state.show_toast(format!("Added {} to {name}", channel.name), Color::Success),
+                        None => app_state.show_toast(format!("Created {name}"), Color::Success),
+                    }
+                },
+                Input { label: "Group name", value: new_group_name, placeholder: "Documentaries", autofocus: true }
+            }
         }
 
         Modal {
@@ -405,25 +411,31 @@ pub fn AppOverlays() -> Element {
 
                 Button {
                     disabled: new_playlist_name().trim().is_empty(),
-                    onclick: move |_| {
-                        let name = new_playlist_name().trim().to_string();
-                        if name.is_empty() { return; }
-                        create_playlist_open.set(false);
-                        match new_playlist_video.peek().as_ref() {
-                            Some(video) => {
-                                app_state.create_playlist_with(name.clone(), video);
-                                app_state.show_toast(format!("Created {name} and saved video"), Color::Success);
-                            }
-                            None => {
-                                app_state.create_playlist(name.clone());
-                                app_state.show_toast(format!("Created {name}"), Color::Success);
-                            }
-                        }
-                    },
+                    button_type: ButtonType::Submit,
+                    "form": "new-playlist",
                     "Create"
                 }
             },
-            Input { label: "Playlist name", value: new_playlist_name, autofocus: true }
+            form {
+                id: "new-playlist",
+                onsubmit: move |event| {
+                    event.prevent_default();
+                    let name = new_playlist_name().trim().to_string();
+                    if name.is_empty() { return; }
+                    create_playlist_open.set(false);
+                    match new_playlist_video.peek().as_ref() {
+                        Some(video) => {
+                            app_state.create_playlist_with(name.clone(), video);
+                            app_state.show_toast(format!("Created {name} and saved video"), Color::Success);
+                        }
+                        None => {
+                            app_state.create_playlist(name.clone());
+                            app_state.show_toast(format!("Created {name}"), Color::Success);
+                        }
+                    }
+                },
+                Input { label: "Playlist name", value: new_playlist_name, autofocus: true }
+            }
         }
 
         Modal {

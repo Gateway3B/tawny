@@ -47,6 +47,11 @@ pub fn host_is_android() -> bool {
     host_platform().is_some_and(|platform| platform == "android")
 }
 
+/// Whether the host is an iPhone's, which has no backend of its own.
+pub fn host_is_ios() -> bool {
+    host_platform().is_some_and(|platform| platform == "ios")
+}
+
 /// Whether the host is a desktop app (Windows today), whose window the page
 /// has to ask for when the player goes fullscreen (`/__tawny/fullscreen`).
 pub fn host_is_desktop() -> bool {

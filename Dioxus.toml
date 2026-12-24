@@ -52,6 +52,11 @@ webview_install_mode = { EmbedBootstrapper = { silent = true } }
 [bundle.windows.nsis]
 installer_icon = "assets/icon/icon.ico"
 
+[macos]
+# The page's colours use CSS `light-dark()`, which Safari 17.5's WebKit brought;
+# dx would claim 10.15 otherwise.
+minimum_system_version = "14.5"
+
 [permissions]
 # A home-lab server is usually on the viewer's own network, and iOS asks before
 # an app first reaches a private address. Without this string the prompt has
@@ -60,6 +65,8 @@ installer_icon = "assets/icon/icon.ico"
 local-network = { description = "Tawny connects to the Tawny server on your local network, where your subscriptions and library are kept." }
 
 [ios]
+# The color a start shows until the page is there: `bg` of the theme in src/app.rs.
+launch_background = { light = "#D8C5A8", dark = "#0B0F14" }
 # Opaque, with no alpha channel: App Store Connect rejects one that has it.
 # g3-stack's scripts/app-icon.mjs renders it from the master.
 icon = ["assets/icon/icon-1024.png"]

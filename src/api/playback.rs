@@ -28,7 +28,16 @@ pub async fn playback_egress() -> Result<Option<String>> {
 impl From<ServerFnError> for PlaybackFailure {
     fn from(error: ServerFnError) -> Self {
         match &error {
-            ServerFnError::Request(_) | ServerFnError::StreamError(_) => PlaybackFailure::new(
+            // An app's own host, and a proxy in front of a server, answer 502
+            // to 504 for a server they cannot reach. A 502 of Tawny's own
+            // carries its typed failure in `details`.
+            ServerFnError::Request(_)
+            | ServerFnError::StreamError(_)
+            | ServerFnError::ServerError {
+                code: 502..=504,
+                details: None,
+                ..
+            } => PlaybackFailure::new(
                 PlaybackFailureOrigin::Setup,
                 "The Tawny server could not be reached.",
             )
@@ -91,6 +100,29 @@ pub async fn get_sponsor_segments(
         .sponsor_segments(&video_id, &categories)
         .await
         .map_err(server_error)?)
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+
+    fn answered(code: u16) -> PlaybackFailure {
+        PlaybackFailure::from(ServerFnError::ServerError {
+            message: "The server could not be reached.".into(),
+            code,
+            details: None,
+        })
+    }
+
+    #[test]
+    fn a_gateway_that_finds_no_server_is_a_missing_server() {
+        for code in [502, 503, 504] {
+            let failure = answered(code);
+            assert_eq!(failure.origin, PlaybackFailureOrigin::Setup);
+            assert!(failure.retryable);
+        }
+        assert_eq!(answered(500).origin, PlaybackFailureOrigin::Unknown);
+    }
 }
 
 // ---------------------------------------------------------------------------
