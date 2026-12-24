@@ -116,6 +116,25 @@ fn merge_changes(base: Option<&Value>, ours: &Value, stored: &Value) -> Value {
     Value::Object(merged)
 }
 
+/// What `merged` says, where that differs from `current`.
+///
+/// Compared as values, not as JSON: storage can hold a field this version does
+/// not have, written by a newer one in another tab. That is kept, but it is no
+/// change to take in. Taken for one, it set the value again, which wrote it
+/// again, without end, and reran everything that reads the settings each time.
+#[cfg_attr(
+    all(feature = "server", not(test)),
+    expect(
+        dead_code,
+        reason = "client-only; the server build keeps it for its tests"
+    )
+)]
+fn changed_value<T: DeserializeOwned + PartialEq>(current: &T, merged: &Value) -> Option<T> {
+    serde_json::from_value::<T>(merged.clone())
+        .ok()
+        .filter(|updated| updated != current)
+}
+
 fn use_stored_signal<T>(
     key: &'static str,
     persist_after_ms: u32,
@@ -194,11 +213,10 @@ where
                         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
                         .unwrap_or(Value::Null);
                     let merged = merge_changes(base.borrow().as_ref(), &ours, &stored);
-                    if merged != ours
-                        && let Ok(updated) = serde_json::from_value::<T>(merged.clone())
-                    {
-                        // Shown here too, so this copy stops holding what another
-                        // tab has since changed. Writing it again is a no-op.
+                    // Shown here too, so this copy stops holding what another
+                    // tab has since changed. Writing it again is a no-op.
+                    let updated = changed_value(&*value.peek(), &merged);
+                    if let Some(updated) = updated {
                         value.set(updated);
                     }
                     let text = merged.to_string();
@@ -248,9 +266,8 @@ where
                     };
                     let merged = merge_changes(base.borrow().as_ref(), &ours, &theirs);
                     *base.borrow_mut() = Some(theirs);
-                    if merged != ours
-                        && let Ok(updated) = serde_json::from_value::<T>(merged)
-                    {
+                    let updated = changed_value(&*value.peek(), &merged);
+                    if let Some(updated) = updated {
                         value.set(updated);
                     }
                 }
@@ -273,7 +290,23 @@ async fn read_stored(key_literal: &str) -> Option<String> {
 mod tests {
     use serde_json::json;
 
-    use super::merge_changes;
+    use super::{changed_value, merge_changes};
+    use crate::models::AppSettings;
+
+    #[test]
+    fn a_field_from_a_newer_version_is_kept_but_is_no_change() {
+        let current = AppSettings::default();
+        let ours = serde_json::to_value(&current).unwrap();
+        let mut stored = ours.clone();
+        stored["from_a_newer_version"] = json!({});
+        let merged = merge_changes(Some(&stored), &ours, &stored);
+        assert_eq!(merged, stored);
+        assert_eq!(changed_value(&current, &merged), None);
+
+        stored["theater_mode"] = json!(true);
+        let updated = changed_value(&current, &merge_changes(Some(&merged), &ours, &stored));
+        assert!(updated.is_some_and(|settings| settings.theater_mode));
+    }
 
     #[test]
     fn a_stale_copy_claims_only_what_it_changed() {
