@@ -28,6 +28,17 @@ const abiArgument = args.includes("--abi") ? args[args.indexOf("--abi") + 1] : n
 // dependencies with the server dx builds.
 const profile = release ? "server-release" : "server-dev";
 
+/** Cargo's output folder, which its configuration may put elsewhere. */
+function targetDirectory() {
+  const result = spawnSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    shell: process.platform === "win32",
+  });
+  return result.status === 0 ? JSON.parse(result.stdout).target_directory : join(root, "target");
+}
+
 const ANDROID_ABIS = {
   "arm64-v8a": "aarch64-linux-android",
   x86_64: "x86_64-linux-android",
@@ -70,7 +81,7 @@ function build(target, linkArgs, env = {}) {
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
-  return join(root, "target", ...(target ? [target] : []), profile);
+  return join(targetDirectory(), ...(target ? [target] : []), profile);
 }
 
 function place(built, dir, name) {

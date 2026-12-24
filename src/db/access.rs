@@ -108,8 +108,12 @@ pub async fn connect() -> Result<Surreal<Any>> {
 pub async fn connect_embedded(data_dir: &Path) -> Result<Surreal<Any>> {
     let endpoint = format!("surrealkv://{}", data_dir.join("database").display());
     // SurrealDB converts an existing v3 store under its exclusive file lock.
-    let config =
-        surrealdb::opt::Config::new().datastore_option("experimental_upgrade_from_3x", true);
+    // Left alone, it sizes its buffers for a server: 1 GB for recent writes and
+    // up to 7 GB of cache on a computer with 16 GB, 256 MB of writes on a phone.
+    let config = surrealdb::opt::Config::new()
+        .datastore_option("experimental_upgrade_from_3x", true)
+        .datastore_option("surrealkv_max_memtable_size", 64 * 1024 * 1024)
+        .datastore_option("surrealkv_block_cache_capacity", 128 * 1024 * 1024);
     let db = surrealdb::engine::any::connect((endpoint, config))
         .await
         .map_err(|_| anyhow!("Could not open the library file."))?;
