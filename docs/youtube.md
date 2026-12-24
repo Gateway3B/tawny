@@ -8,6 +8,8 @@ No Piped instance — public or self-hosted — is required or contacted. Tawny 
 
 Direct YouTube extraction is the only remote source. It supports real video/channel search, search continuations, channel Videos/Shorts/Live pages, channel continuations, RSS, video details, comments and comment continuations, captions, recommendations, player streams, and PO-token generation when `rustypipe-botguard` is available. Concurrent searches are serialized and identical query/filter results are cached for five minutes to prevent type-ahead or multi-client request bursts from reaching YouTube.
 
+rustypipe refuses a whole watch page over one block it does not know, and the same videos then fail every time: one several channels made together (YouTube's "Collaborators"), or one with no view count yet. `src/server/watch_page.rs` reads YouTube's answer for those itself, leniently, into rustypipe's own type. When a video has no description and no comments, look there first: run the page through `watch_page_details` and see which block is missing.
+
 Chapters come from YouTube's structured markers when present; when they are absent Tawny parses timestamps out of the description so description-only chapters still work.
 
 Results are normalized into the models in `models.rs` and deduplicated before caching. Existing subscription/watch state is preserved when metadata refreshes. Extraction failures—including an upstream extractor panic—are contained and fall through to the stale server cache and then to what the device last saw, so a YouTube-side change degrades to cached data rather than an error page.

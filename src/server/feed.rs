@@ -548,6 +548,7 @@ pub(crate) fn feed_entry_video(entry: &FeedEntry, channel: &Channel) -> Video {
         is_short: false,
         audio_only: false,
         channel_avatar_url: None,
+        podcast: Default::default(),
     }
 }
 

@@ -52,6 +52,8 @@ mod feed;
 
 mod library_move;
 
+mod podcasts;
+
 mod proxy;
 
 pub(crate) mod resolve;
@@ -63,6 +65,8 @@ mod store;
 mod topics;
 
 mod viewer;
+
+mod watch_page;
 
 mod websub;
 
@@ -526,6 +530,7 @@ impl From<DbVideo> for Video {
             is_short: value.is_short,
             audio_only: value.audio_only.unwrap_or(false),
             channel_avatar_url: None,
+            podcast: Default::default(),
         }
     }
 }
@@ -1615,6 +1620,7 @@ mod tests {
             is_short: false,
             audio_only: false,
             channel_avatar_url: None,
+            podcast: Default::default(),
         };
         state
             .upsert_feed_hint(&video, video.published_at.clone())
@@ -1666,6 +1672,7 @@ mod tests {
             is_short: true,
             audio_only: false,
             channel_avatar_url: None,
+            podcast: Default::default(),
         };
         let recommended = Video {
             channel_id: super::fallback_channel_id("Unknown channel"),
@@ -1733,6 +1740,7 @@ mod tests {
             is_short: false,
             audio_only: false,
             channel_avatar_url: None,
+            podcast: Default::default(),
         };
         let unknown = Video {
             id: "unknown-length".into(),

@@ -9,7 +9,7 @@ use g3_route_transitions::ROUTE_TRANSITION_OVERLAY_REGION_CLASS;
 
 use super::{AccountSettings, AppUpdatesCard, BackendSettings, PageHeader};
 use dioxus_icons::lucide::{
-    Captions, Download, Gauge, Languages, RotateCw, ShieldCheck, Smartphone, Upload,
+    Captions, Download, Gauge, Languages, Moon, Podcast, RotateCw, ShieldCheck, Smartphone, Upload,
 };
 use g3_ui::{
     Button, ButtonFill, Card, Color, Content, ContentWidth, ControlSize, Grid, GridColumns, Input,
@@ -101,6 +101,17 @@ const PREFERRED_LANGUAGES: [(&str, &str); 10] = [
     ("ko", "Korean"),
     ("zh", "Chinese"),
     ("hi", "Hindi"),
+];
+
+/// How long a video may play untouched before it is paused, in minutes. Zero
+/// never pauses it.
+const SCREEN_OFF_MINUTES: [(u64, &str); 6] = [
+    (0, "Never"),
+    (30, "30 minutes"),
+    (60, "1 hour"),
+    (90, "1½ hours"),
+    (120, "2 hours"),
+    (180, "3 hours"),
 ];
 
 /// A number field that writes a parsed value back through `apply`.
@@ -214,6 +225,8 @@ pub fn SettingsPage() -> Element {
     let mut origin = use_signal(|| None::<(f64, f64)>);
     let hide_watched = use_signal(|| settings.hide_watched);
     let auto_landscape = use_signal(|| settings.auto_landscape_fullscreen);
+    let podcasts_as_audio = use_signal(|| settings.podcasts_as_audio);
+    let screen_off_minutes = use_signal(|| settings.screen_off_minutes);
     let video_short_minutes = use_signal(|| (settings.video_short_max_seconds / 60).to_string());
     let video_medium_minutes = use_signal(|| (settings.video_medium_max_seconds / 60).to_string());
     let shorts_short_seconds = use_signal(|| settings.shorts_short_max_seconds.to_string());
@@ -330,6 +343,37 @@ pub fn SettingsPage() -> Element {
                                         checked: auto_landscape,
                                         aria_label: "Rotate horizontal fullscreen video",
                                         onchange: move |enabled| app_state.settings.write().auto_landscape_fullscreen = enabled,
+                                    }
+                                },
+                            }
+                            Item {
+                                wrap: true,
+                                start: rsx! { Podcast { size: 19 } },
+                                label: "Play podcasts as audio",
+                                description: "Goes by the podcasts a channel lists on YouTube, or the title if it lists none. Bringing the picture back is remembered for that show.",
+                                end: rsx! {
+                                    Toggle {
+                                        checked: podcasts_as_audio,
+                                        aria_label: "Play podcasts as audio",
+                                        onchange: move |enabled| app_state.settings.write().podcasts_as_audio = enabled,
+                                    }
+                                },
+                            }
+                            Item {
+                                wrap: true,
+                                start: rsx! { Moon { size: 19 } },
+                                label: "Screen-off timer",
+                                description: "Pauses a video you have not touched for this long, so the screen can turn off",
+                                end: rsx! {
+                                    Select {
+                                        value: screen_off_minutes,
+                                        aria_label: "Screen-off timer",
+                                        width: SelectWidth::Fit,
+                                        options: SCREEN_OFF_MINUTES
+                                            .iter()
+                                            .map(|(minutes, label)| SelectOption::new(*minutes, *label))
+                                            .collect::<Vec<_>>(),
+                                        onchange: move |minutes: u64| app_state.settings.write().screen_off_minutes = minutes,
                                     }
                                 },
                             }

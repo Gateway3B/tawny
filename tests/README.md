@@ -27,6 +27,7 @@ The yt-dlp service tests run on Node alone; they replace yt-dlp and the PO-token
 - Auxiliary routes: Settings presentation and back navigation.
 - Local library: playlist validation, creation, persistence within the page, and modal dismissal.
 - Search: input and media/channel filter availability at both viewport sizes.
+- Sleep and screen-off timers, and podcasts as audio, on a small clip that really plays (`fixtures/quiet.webm`).
 - Failure diagnostics: uncaught page errors fail the test; console errors, screenshots, video, and traces are retained with failures.
 
 Network-backed catalog and playback tests should use a controlled mock server before they are added. The default suite intentionally avoids depending on YouTube availability.

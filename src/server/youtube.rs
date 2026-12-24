@@ -136,6 +136,7 @@ pub(crate) fn rusty_video_item_to_video(
         is_short: force_short || item.is_short,
         audio_only: false,
         channel_avatar_url: None,
+        podcast: Default::default(),
     }
 }
 
@@ -209,6 +210,7 @@ pub(crate) fn rusty_comment(comment: &RustyComment) -> VideoComment {
         published_at: comment.publish_date_txt.clone(),
         like_count: comment.like_count.unwrap_or_default() as u64,
         reply_count: comment.reply_count as u64,
+        replies_page: encode_page("local-comments", &comment.replies),
         pinned: comment.pinned,
         hearted: comment.hearted,
         creator: comment.by_owner,
@@ -218,6 +220,7 @@ pub(crate) fn rusty_comment(comment: &RustyComment) -> VideoComment {
 pub(crate) fn rusty_comments_page(paginator: &Paginator<RustyComment>) -> CommentsPage {
     CommentsPage {
         comments: paginator.items.iter().map(rusty_comment).collect(),
+        total: paginator.count,
         next_page: encode_page("local-comments", paginator),
         disabled: paginator.items.is_empty() && paginator.ctoken.is_none(),
         remote_available: true,
@@ -327,6 +330,7 @@ pub(crate) fn normalize_rusty_video_details(
             }),
         audio_only: false,
         channel_avatar_url: None,
+        podcast: Default::default(),
     };
     let captions = player
         .as_ref()

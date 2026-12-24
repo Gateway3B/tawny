@@ -14,7 +14,7 @@ use g3_ui::{
 };
 use std::{cell::RefCell, rc::Rc};
 
-use super::PersistentPlayer;
+use super::{PersistentPlayer, SleepTimers};
 
 /// The gold label: the nav destination the current route belongs to.
 fn section_label(route: &Route) -> &'static str {
@@ -383,6 +383,7 @@ fn ShellContent() -> Element {
     rsx! {
         NativeMediaCoordinator {}
         NativeBackCoordinator {}
+        SleepTimers {}
         crate::youtube_links::YoutubeLinkReceiver {}
         ToasterBridge {}
         super::UpdatePrompt {}

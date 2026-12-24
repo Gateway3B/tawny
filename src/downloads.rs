@@ -777,6 +777,7 @@ mod tests {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             },
             quality: DownloadQuality::P720,
             starting,

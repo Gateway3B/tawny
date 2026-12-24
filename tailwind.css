@@ -909,6 +909,38 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   background: rgba(0, 0, 0, 0.9);
 }
 
+/* The last seconds of a sleep or screen-off timer. High on the picture and
+   centred, clear of the play button and of the skip offer, which can both be up
+   with it. */
+.player-sleep-notice {
+  position: absolute;
+  z-index: 5;
+  top: 3.6rem;
+  left: 50%;
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.player-sleep-notice[hidden] {
+  display: none;
+}
+
+.player-sleep-notice:hover {
+  background: rgba(0, 0, 0, 0.9);
+}
+
 .player-chapter-label {
   padding: 0;
   overflow: hidden;
@@ -1228,7 +1260,8 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
 .persistent-player.mini .player-controls-top,
 .persistent-player.mini .player-controls-bottom,
 .persistent-player.mini .player-options-menu,
-.persistent-player.mini .player-seek-feedback {
+.persistent-player.mini .player-seek-feedback,
+.persistent-player.mini .player-sleep-notice {
   display: none;
 }
 

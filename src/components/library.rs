@@ -573,6 +573,7 @@ mod channel_tests {
             is_short: false,
             audio_only: false,
             channel_avatar_url: None,
+            podcast: Default::default(),
         }
     }
 

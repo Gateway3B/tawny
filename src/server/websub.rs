@@ -257,6 +257,10 @@ pub fn spawn_subscription_poller(state: AppServerState) {
             if state.poll_subscriptions_once().await.is_err() {
                 crate::telemetry::diagnostic(crate::telemetry::Diagnostic::SubscriptionPollFailed);
             }
+            // After the poll, so an episode it just found is looked up now.
+            if state.refresh_due_podcasts().await.is_err() {
+                crate::telemetry::diagnostic(crate::telemetry::Diagnostic::MetadataStoreFailed);
+            }
         }
     });
 }

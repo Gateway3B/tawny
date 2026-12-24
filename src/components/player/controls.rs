@@ -5,6 +5,7 @@ use dioxus_icons::lucide::{
 };
 use g3_route_transitions::{animated_back_or_navigate, animated_navigate};
 
+use super::sleep::SleepTimerOption;
 use crate::{app::Route, state::AppState};
 
 /// Controls subscribe to presentation state without owning the media element.
@@ -18,7 +19,7 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                 video.id.clone(),
                 video.title.clone(),
                 video.is_short,
-                video.audio_only,
+                app_state.plays_audio_only(video),
             )
         })
     });
@@ -184,6 +185,7 @@ pub(super) fn PlayerControls(expanded: bool, on_advance: EventHandler<String>) -
                         }
                     }
                 }
+                SleepTimerOption {}
                 div { class: "player-options-section",
                     strong { "Quality" }
                     div { class: "player-option-grid", "data-player-quality-options": "",

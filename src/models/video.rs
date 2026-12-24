@@ -77,6 +77,10 @@ pub struct Video {
     /// out so a card need not look the channel up.
     #[serde(default)]
     pub channel_avatar_url: Option<String>,
+    /// Whether its channel lists it as a podcast episode, filled in the same
+    /// way.
+    #[serde(default)]
+    pub podcast: PodcastListing,
 }
 
 impl Video {

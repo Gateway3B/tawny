@@ -32,14 +32,28 @@ impl AppServerState {
                 "extract direct YouTube player"
             ),
         );
-        let details = details?;
+        let details = match details {
+            Ok(details) => details,
+            // The first error is the one worth reporting: when YouTube itself
+            // is the trouble, both fail.
+            Err(error) => self
+                .read_watch_page(video_id, player.as_ref().ok())
+                .await
+                .map_err(|_| error)?,
+        };
         let comments = match youtube_call(
             details.top_comments.clone().next(query),
             "extract direct YouTube comments",
         )
         .await
         {
-            Ok(Some(page)) => rusty_comments_page(&page),
+            Ok(Some(page)) => {
+                let page = rusty_comments_page(&page);
+                CommentsPage {
+                    total: page.total.or(details.top_comments.count),
+                    ..page
+                }
+            }
             Ok(None) => CommentsPage {
                 disabled: true,
                 remote_available: true,
@@ -60,6 +74,38 @@ impl AppServerState {
         ))
     }
 
+    /// The details of a video whose page rustypipe refuses (`watch_page`).
+    async fn read_watch_page(
+        &self,
+        video_id: &str,
+        player: Option<&RustyVideoPlayer>,
+    ) -> Result<RustyVideoDetails> {
+        let query = self.youtube.query();
+        let body = serde_json::json!({
+            "videoId": video_id,
+            "contentCheckOk": true,
+            "racyCheckOk": true,
+        });
+        let response = youtube_call(
+            query.raw(ClientType::Desktop, "next", &body),
+            "read a YouTube watch page",
+        )
+        .await?;
+        let response = serde_json::from_str(&response).context("read a YouTube watch page")?;
+        let mut details = watch_page::watch_page_details(video_id, &response, player)?;
+        // The page after the first is in a form rustypipe reads. Without it
+        // the video only goes without related ones.
+        if let Ok(Some(related)) = youtube_call(
+            details.recommended.next(&query),
+            "read a video's related videos",
+        )
+        .await
+        {
+            details.recommended = related;
+        }
+        Ok(details)
+    }
+
     pub async fn video_details(&self, owner: &str, video_id: &str) -> Result<VideoDetails> {
         let mut details = self.video_details_for_anyone(owner, video_id).await?;
         // The details are cached for every account; the progress in them is
@@ -68,6 +114,9 @@ impl AppServerState {
             .await?;
         self.overlay_viewer(owner, &mut details.related_videos)
             .await?;
+        if details.remote_available {
+            self.look_up_podcasts(&details.video);
+        }
         self.with_owner_follow_state(owner, details).await
     }
 
@@ -345,6 +394,7 @@ impl AppServerState {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             };
             let video = self.enrich_video_player(video).await;
             let published = video.published_at.clone();
@@ -950,6 +1000,7 @@ fn shorts_search_page(response: &serde_json::Value) -> ShortsSearchPage {
                 is_short: true,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             };
             push_unique_video(&mut page.videos, video);
         }

@@ -243,6 +243,47 @@ renewal's business, not the player's. Let through, they remounted the element
 on the dead session at the last saved position, a loop a few seconds long. A
 retry resumes where the element was, not at the five-second saved position.
 
+## Sleep and screen-off timers
+
+A playing picture keeps the screen awake, so a viewer who fell asleep found it
+still on in the morning. Two timers pause the video, and the device then turns
+its screen off after its own delay. Both live in `assets/tawny_sleep_timer.js`;
+`components::SleepTimers` keeps the app's state in step with it.
+
+- **Sleep timer**: started for one sitting, from the watch page or the player's
+  settings, for 5 to 60 minutes. It runs on the clock, so it also ends audio
+  playing with the screen off. Touching the screen does not extend it.
+- **Screen-off timer**: a setting, one hour by default. It counts only while a
+  picture plays in front of the viewer and starts over at any touch, key or
+  mouse movement. Autoplay does not start it over. Listening with the screen
+  off, audio only, and a window behind another one do not count.
+
+For the last 30 seconds the player offers "Keep watching", and for the last ten
+the sound fades. The pause sets `__g3PlaybackIntent` to false first, as an
+explicit Pause does, so none of the recovery below resumes it. When time runs
+out between two videos, the next one is paused as it starts.
+
+## Podcasts as audio
+
+With "Play podcasts as audio" on (it is off by default), a podcast opens as audio
+only. It is decided when the video opens, because switching later would load it
+twice, so every video already carries the answer (`Video::podcast`):
+
+- **Its channel lists podcasts.** A channel can mark playlists as podcasts, and
+  YouTube shows them on its Podcasts tab. `src/server/podcasts.rs` reads those
+  lists for followed channels: within a poll (15 minutes) of a new upload, else
+  daily, and weekly where there were none. A channel that is not followed is
+  looked up when one of its long videos is opened, in time for the next one.
+  Only what is listed counts, so the channel's other videos keep their picture.
+- **It lists none.** `Video::looks_like_podcast` guesses from the title and the
+  length, and rather misses a podcast than takes the picture from a video. The
+  channel's name alone never decides.
+
+Bringing the picture back is remembered for the show, or for the one video where
+the guess was wrong (`AppSettings::podcast_answers`). Being taken for a podcast
+is this device's and this sitting's: it is kept apart from the video's own
+`audio_only`, which is the viewer's choice and is saved for every device.
+
 ## Pauses that are not the viewer's
 
 The controls keep a playback intent. When the element pauses while the

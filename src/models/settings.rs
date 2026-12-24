@@ -81,6 +81,23 @@ pub struct AppSettings {
     #[serde(default = "default_true")]
     pub stream_from_device: bool,
     pub po_token_provider_url: Option<String>,
+    /// Open what looks like a podcast as audio only. Off until asked for: a
+    /// wrong guess takes the picture from a video.
+    #[serde(default)]
+    pub podcasts_as_audio: bool,
+    /// Shows the viewer has answered for, by switching an episode to audio
+    /// (`true`) or back to its picture (`false`), keyed by the show's playlist
+    /// id, or by the video's id for a guess that was wrong. See
+    /// [`Self::plays_as_podcast`].
+    #[serde(default)]
+    pub podcast_answers: BTreeMap<String, bool>,
+    /// Minutes a picture may play with nobody touching the device before it is
+    /// paused, which is what lets the screen turn off. Zero never pauses.
+    #[serde(default = "default_screen_off_minutes")]
+    pub screen_off_minutes: u64,
+    /// The length the sleep timer was last started with, offered again.
+    #[serde(default = "default_sleep_timer_minutes")]
+    pub sleep_timer_minutes: u64,
     /// How each playlist is arranged, keyed by playlist id.
     ///
     /// Kept here rather than on [`Playlist`] because it is a per-device view of
@@ -122,6 +139,14 @@ pub(crate) fn default_shorts_short_max_seconds() -> u64 {
 
 pub(crate) fn default_shorts_medium_max_seconds() -> u64 {
     60
+}
+
+pub(crate) fn default_screen_off_minutes() -> u64 {
+    60
+}
+
+pub(crate) fn default_sleep_timer_minutes() -> u64 {
+    20
 }
 
 /// What a swipe on a video card does.
@@ -241,6 +266,10 @@ impl Default for AppSettings {
             prefer_sabr: true,
             stream_from_device: true,
             po_token_provider_url: None,
+            podcasts_as_audio: false,
+            podcast_answers: BTreeMap::new(),
+            screen_off_minutes: default_screen_off_minutes(),
+            sleep_timer_minutes: default_sleep_timer_minutes(),
             playlist_views: BTreeMap::new(),
         }
     }

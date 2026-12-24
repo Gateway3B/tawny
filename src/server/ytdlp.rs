@@ -340,6 +340,7 @@ pub(crate) fn ytdlp_flat_playlist_videos(
             is_short: true,
             audio_only: false,
             channel_avatar_url: None,
+            podcast: Default::default(),
         })
         .collect()
 }

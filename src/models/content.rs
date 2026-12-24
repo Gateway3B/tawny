@@ -185,6 +185,10 @@ pub struct VideoComment {
     pub published_at: String,
     pub like_count: u64,
     pub reply_count: u64,
+    /// Fetches the replies, through the same `get_comments_page` as the rest.
+    /// `None` when there are none, or the server does not offer them.
+    #[serde(default)]
+    pub replies_page: Option<String>,
     pub pinned: bool,
     pub hearted: bool,
     pub creator: bool,
@@ -193,6 +197,9 @@ pub struct VideoComment {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentsPage {
     pub comments: Vec<VideoComment>,
+    /// How many comments the video has, which is not how many are here.
+    #[serde(default)]
+    pub total: Option<u64>,
     pub next_page: Option<String>,
     pub disabled: bool,
     pub remote_available: bool,

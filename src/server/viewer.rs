@@ -454,8 +454,8 @@ impl AppServerState {
         Ok(rows.into_iter().next().map(Into::into))
     }
 
-    /// Set each video's progress to this viewer's own, and its channel's
-    /// avatar. The shared rows carry whatever the last writer left in their
+    /// Set each video's progress to this viewer's own, its channel's avatar,
+    /// and whether it is a podcast episode. The shared rows carry whatever the last writer left in their
     /// per-user columns, which for this viewer is somebody else's.
     pub async fn overlay_viewer(&self, owner: &str, videos: &mut [Video]) -> Result<()> {
         if videos.is_empty() {
@@ -507,7 +507,7 @@ impl AppServerState {
                 .find(|row| row.channel_id == video.channel_id)
                 .and_then(|row| row.avatar_url.clone());
         }
-        Ok(())
+        self.mark_podcasts(videos).await
     }
 
     /// Keep the catalog's publish date for each video where it is more exact
@@ -1249,6 +1249,7 @@ mod tests {
             is_short: short,
             audio_only: false,
             channel_avatar_url: None,
+            podcast: Default::default(),
         }
     }
 

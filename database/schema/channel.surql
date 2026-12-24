@@ -25,3 +25,7 @@ DEFINE INDEX IF NOT EXISTS channel_external_id_idx ON channel FIELDS channel_id 
 DEFINE FIELD IF NOT EXISTS topic_vector ON channel TYPE option<array<float>>;
 DEFINE FIELD IF NOT EXISTS topic_model ON channel TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS topic_at ON channel TYPE option<datetime>;
+
+-- When to read the channel's Podcasts tab next, in epoch seconds. NONE: never
+-- read yet (src/server/podcasts.rs).
+DEFINE FIELD IF NOT EXISTS podcasts_due_at ON channel TYPE option<int>;

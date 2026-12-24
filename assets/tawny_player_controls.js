@@ -1317,6 +1317,10 @@
         case "settings":
           toggleOptions();
           break;
+        case "sleep-timer":
+          // Rust opens the sheet from the same press.
+          closeOptions();
+          break;
         case "pip": {
           let pipChanged = false;
           try {

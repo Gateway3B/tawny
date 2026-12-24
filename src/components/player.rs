@@ -30,9 +30,12 @@ use g3_ui::{
 mod controls;
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "hosted-page")))]
 mod fullscreen;
+mod sleep;
 
 use super::{DownloadButton, VideoGrid, linkify::Linkified};
 use controls::{PlayerControls, RunSteps};
+pub use sleep::SleepTimers;
+use sleep::{SleepNotice, SleepTimerButton, SleepTimerSheet};
 
 /// The player's transport fetches from the webview, not through the server
 /// functions, so it has to be told the backend the viewer chose in settings -
@@ -1144,9 +1147,10 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
     // its audio-only choice or its kind, not with every progress update.
     // Ahead of the early return below, like every hook.
     let synced_video = use_memo(move || {
-        app_state
-            .active_video()
-            .map(|video| (video.id, video.audio_only, video.is_short))
+        app_state.active_video().map(|video| {
+            let audio_only = app_state.plays_audio_only(&video);
+            (video.id, audio_only, video.is_short)
+        })
     });
 
     use_effect(move || {
@@ -1240,9 +1244,10 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
     let current_speed = app_state.settings.read().speed_for(is_short);
     let session_to_attach = playback_session.clone();
     let attach_video_id = video.id.clone();
+    let audio_only = app_state.plays_audio_only(&video);
     // Per-video preference, read here so a change re-attaches the transport with
     // (or without) the video stream rather than only hiding the picture.
-    let attach_audio_only = video.audio_only;
+    let attach_audio_only = audio_only;
     let attach_from_device = from_device && !video.is_live;
     // Resume where this video was left, unless it already ran to the end - then
     // starting over is what replaying it means.
@@ -1258,7 +1263,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
         "{}-{}-{}",
         video.id,
         playback_attempt(),
-        if video.audio_only { "audio" } else { "av" }
+        if audio_only { "audio" } else { "av" }
     );
     let auto_landscape = app_state.settings.read().auto_landscape_fullscreen;
 
@@ -1272,7 +1277,7 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                 // progressive or HLS source has no separable video track to leave
                 // out. Covering the surface with the artwork makes "audio only"
                 // mean the same thing whichever transport ends up being used.
-                class: if video.audio_only { "persistent-player-stage audio-only" } else { "persistent-player-stage" },
+                class: if audio_only { "persistent-player-stage audio-only" } else { "persistent-player-stage" },
                 "data-video-id": "{video.id}",
                 // g3-native-plugins' media plugin finds the player by this
                 // marker and gives the system controls its title, channel and
@@ -1518,6 +1523,8 @@ pub fn PersistentPlayer(expanded: ReadSignal<bool>) -> Element {
                 // is still resolving and there is no bar yet.
                 NativePlayerBridges { title: video.title.clone() }
                 PlayerChapters {}
+                SleepNotice {}
+                SleepTimerSheet {}
                 // Minimized, the player is the video alone. The picture is one
                 // button that opens it, beneath the play controls; a drag on it
                 // moves the player between corners instead (the controls script
@@ -1937,7 +1944,7 @@ fn VideoDetailInner(id: String) -> Element {
         spawn(async move {
             match get_comments_page(video_id, token).await {
                 Ok(page) => {
-                    comments.write().extend(page.comments);
+                    add_new_comments(&mut comments.write(), page.comments);
                     comments_next_page.set(page.next_page);
                 }
                 Err(_) => app_state.show_toast("Could not load more comments", Color::Warning),
@@ -2180,11 +2187,16 @@ fn VideoDetailInner(id: String) -> Element {
     let comments_disabled = details.comments.disabled;
     // The seeding effect waits out the transition, so until it has run the
     // count comes from the details themselves rather than reading 0.
-    let comments_count = if comments_initialized() {
-        comments().len()
+    let comments_loaded = if comments_initialized() {
+        comments.read().len()
     } else {
         details.comments.comments.len()
     };
+    let comments_count = comments_count_label(
+        details.comments.total,
+        comments_loaded,
+        comments_next_page.read().is_some() || details.comments.next_page.is_some(),
+    );
     let details_remote_available = details.remote_available;
     let details_loading =
         details_resource.pending() || (details_need_retry() && details_retries() < 2);
@@ -2294,6 +2306,8 @@ fn VideoDetailInner(id: String) -> Element {
                         onclick: move |_| toggle_picture_in_picture(),
                         "PiP"
                     }
+
+                    SleepTimerButton {}
                 }
 
                 // The cached copy of a video knows neither its channel nor its
@@ -2472,7 +2486,7 @@ fn VideoDetailInner(id: String) -> Element {
             } else {
                 Stack { gap: Space::Sm,
                     for comment in comments() {
-                        CommentCard { comment }
+                        CommentCard { key: "{comment.id}", video_id: video.id.clone(), comment }
                     }
                     CommentsInfiniteScroll {
                         open: comments_open,
@@ -2553,8 +2567,28 @@ fn CaptionPicker(tracks: Vec<CaptionTrack>, mut selected: Signal<Option<usize>>)
     }
 }
 
+/// The number on the comments button: YouTube's own total, or without one what
+/// is loaded, marked as not all of it while there is more.
+fn comments_count_label(total: Option<u64>, loaded: usize, more: bool) -> String {
+    match total {
+        Some(total) => compact_number(total.max(loaded as u64)),
+        None if more => format!("{loaded}+"),
+        None => loaded.to_string(),
+    }
+}
+
+/// Add a page to the comments shown. YouTube repeats some across pages as they
+/// gain likes, and two with one id cannot be told apart in the list.
+fn add_new_comments(shown: &mut Vec<VideoComment>, page: Vec<VideoComment>) {
+    for comment in page {
+        if shown.iter().all(|known| known.id != comment.id) {
+            shown.push(comment);
+        }
+    }
+}
+
 #[component]
-fn CommentCard(comment: VideoComment) -> Element {
+fn CommentCard(video_id: String, comment: VideoComment) -> Element {
     rsx! {
         Card {
             variant: if comment.pinned { CardVariant::Flat } else { CardVariant::Filled },
@@ -2570,15 +2604,122 @@ fn CommentCard(comment: VideoComment) -> Element {
             },
             Stack { gap: Space::Xs,
                 Text { class: "whitespace-pre-line break-words", "{comment.text}" }
-                Stack { horizontal: true, gap: Space::Md, align: StackAlign::Center,
-                    Text { variant: TextVariant::Caption, class: "inline-flex items-center gap-1", ThumbsUp { size: 13 } "{compact_number(comment.like_count)}" }
-                    if comment.reply_count > 0 {
-                        Text { variant: TextVariant::Caption, "{comment.reply_count} replies" }
-                    }
-                    if comment.hearted {
-                        Text { variant: TextVariant::Caption, class: "inline-flex items-center gap-1", Heart { size: 13 } "Hearted" }
+                CommentMarks { likes: comment.like_count, hearted: comment.hearted }
+                if comment.reply_count > 0 {
+                    CommentReplies {
+                        video_id,
+                        count: comment.reply_count,
+                        first_page: comment.replies_page.clone(),
                     }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn CommentMarks(likes: u64, hearted: bool) -> Element {
+    rsx! {
+        Stack { horizontal: true, gap: Space::Md, align: StackAlign::Center,
+            Text { variant: TextVariant::Caption, class: "inline-flex items-center gap-1", ThumbsUp { size: 13 } "{compact_number(likes)}" }
+            if hearted {
+                Text { variant: TextVariant::Caption, class: "inline-flex items-center gap-1", Heart { size: 13 } "Hearted" }
+            }
+        }
+    }
+}
+
+/// The replies under a comment, fetched the first time they are opened and
+/// kept after that.
+#[component]
+fn CommentReplies(video_id: String, count: u64, first_page: Option<String>) -> Element {
+    let app_state = use_context::<AppState>();
+    let mut open = use_signal(|| false);
+    let mut replies = use_signal(Vec::<VideoComment>::new);
+    let mut next_page = use_signal(|| first_page.clone());
+    let mut loading = use_signal(|| false);
+    let load = use_callback(move |_: ()| {
+        if *loading.peek() {
+            return;
+        }
+        let Some(token) = next_page.peek().clone() else {
+            return;
+        };
+        let video_id = video_id.clone();
+        loading.set(true);
+        spawn(async move {
+            match get_comments_page(video_id, token).await {
+                Ok(page) => {
+                    add_new_comments(&mut replies.write(), page.comments);
+                    next_page.set(page.next_page);
+                }
+                Err(_) => app_state.show_toast("Could not load the replies", Color::Warning),
+            }
+            loading.set(false);
+        });
+    });
+    let label = match count {
+        1 => "1 reply".to_string(),
+        count => format!("{} replies", compact_number(count)),
+    };
+
+    // An older server counts the replies and has no way to fetch them.
+    if first_page.is_none() {
+        return rsx! {
+            Text { variant: TextVariant::Caption, "{label}" }
+        };
+    }
+
+    rsx! {
+        div {
+            Button {
+                fill: ButtonFill::Clear,
+                size: ControlSize::Sm,
+                "aria-expanded": open().to_string(),
+                onclick: move |_| {
+                    open.toggle();
+                    if *open.peek() && replies.peek().is_empty() {
+                        load.call(());
+                    }
+                },
+                if open() { "Hide replies" } else { "{label}" }
+            }
+        }
+        if open() {
+            Stack { gap: Space::Md, class: "pl-4",
+                for reply in replies() {
+                    CommentReply { key: "{reply.id}", reply }
+                }
+                if loading() {
+                    Spinner { center: true }
+                } else if next_page.read().is_some() {
+                    div {
+                        Button {
+                            fill: ButtonFill::Clear,
+                            size: ControlSize::Sm,
+                            onclick: move |_| load.call(()),
+                            if replies.read().is_empty() { "Try again" } else { "More replies" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn CommentReply(reply: VideoComment) -> Element {
+    rsx! {
+        Stack { horizontal: true, gap: Space::Sm,
+            Avatar { name: reply.author.clone(), src: reply.author_avatar_url.clone(), size: AvatarSize::Sm }
+            Stack { gap: Space::Xs, class: "min-w-0 flex-1",
+                Stack { horizontal: true, wrap: true, gap: Space::Sm, align: StackAlign::Center,
+                    Text { variant: TextVariant::Label, "{reply.author}" }
+                    Text { variant: TextVariant::Caption, "{reply.published_at}" }
+                    if reply.creator { Badge { color: Color::Accent, "Creator" } }
+                }
+                Text { class: "whitespace-pre-line break-words", "{reply.text}" }
+                CommentMarks { likes: reply.like_count, hearted: reply.hearted }
             }
         }
     }
@@ -2681,6 +2822,20 @@ mod timeline_tests {
             timeline_segments(&[segment(SponsorCategory::Sponsor, 0.0, 10.0)], &settings)
                 .is_empty()
         );
+    }
+}
+
+#[cfg(test)]
+mod comment_tests {
+    use super::comments_count_label;
+
+    #[test]
+    fn the_comment_count_is_the_videos_own() {
+        assert_eq!(comments_count_label(Some(1_843), 20, true), "1.8K");
+        assert_eq!(comments_count_label(Some(3), 3, false), "3");
+        // Without a total, what is loaded does not pass for all of them.
+        assert_eq!(comments_count_label(None, 20, true), "20+");
+        assert_eq!(comments_count_label(None, 7, false), "7");
     }
 }
 

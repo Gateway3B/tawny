@@ -12,6 +12,8 @@ mod library;
 
 mod playlist;
 
+mod podcast;
+
 mod settings;
 
 mod video;
@@ -35,6 +37,7 @@ pub use filters::*;
 pub use library::*;
 pub use playback::*;
 pub use playlist::*;
+pub use podcast::*;
 pub use settings::*;
 pub use sponsor::*;
 pub use video::*;
@@ -148,6 +151,7 @@ mod tests {
             is_short: false,
             audio_only: false,
             channel_avatar_url: None,
+            podcast: Default::default(),
         }
     }
 

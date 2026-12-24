@@ -32,6 +32,8 @@ const TAWNY_TRANSPORT_JS: Asset = asset!("/assets/tawny_transport.js");
 
 const TAWNY_PLAYER_CONTROLS_JS: Asset = asset!("/assets/tawny_player_controls.js");
 
+const TAWNY_SLEEP_TIMER_JS: Asset = asset!("/assets/tawny_sleep_timer.js");
+
 const TAWNY_DOWNLOADS_JS: Asset = asset!("/assets/tawny_downloads.js");
 
 const TAWNY_EXPORT_JS: Asset = asset!("/assets/tawny_export.js");
@@ -199,6 +201,7 @@ pub fn App() -> Element {
         document::Script { src: SHAKA_PLAYER_JS }
         document::Script { src: TAWNY_TRANSPORT_JS }
         document::Script { src: TAWNY_PLAYER_CONTROLS_JS }
+        document::Script { src: TAWNY_SLEEP_TIMER_JS }
         document::Script { src: TAWNY_DOWNLOADS_JS }
         document::Script { src: TAWNY_EXPORT_JS }
         AppStateProvider {

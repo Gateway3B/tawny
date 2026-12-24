@@ -29,7 +29,7 @@ use crate::{
 };
 use dioxus::prelude::*;
 use g3_cache::{Cached, update_all_cached, update_cached, use_cached};
-use g3_ui::{Color, ToastId, ToastOptions, Toaster};
+use g3_ui::{Color, ToastDuration, ToastId, ToastOptions, Toaster};
 
 /// Toasts a swipe shows before Rust runs it, and that Rust then shows itself
 /// (see [`AppState::swipe_confirmation`]): one string for both.
@@ -160,6 +160,10 @@ pub struct AppState {
     pub share_with_timestamp: Signal<bool>,
     pub share_timestamp_seconds: Signal<u64>,
     pub active_video: Signal<Option<Video>>,
+    /// The playing video, when it opened as audio because it looked like a
+    /// podcast. Apart from the video's own `audio_only`, which is the viewer's
+    /// choice and is saved for every device: a guess is neither.
+    podcast_audio: Signal<Option<String>>,
     pub active_captions: Signal<Vec<CaptionTrack>>,
     pub selected_caption: Signal<Option<usize>>,
     pub captions_enabled: Signal<bool>,
@@ -178,6 +182,10 @@ pub struct AppState {
     /// answers each one; a count rather than a flag so two taps are two.
     pub feed_reselected: Signal<u64>,
     pub chapters_sheet_open: Signal<bool>,
+    pub sleep_timer_open: Signal<bool>,
+    /// What the sleep timer has left, or `None` when none runs. The page keeps
+    /// the time and reports it here (`components::SleepTimers`).
+    pub sleep_seconds_left: Signal<Option<u64>>,
     /// Videos this sitting has advanced away from, most recent last.
     ///
     /// Deliberately not on the server: it is what "previous" means during one
@@ -359,7 +367,12 @@ impl AppState {
                 video.progress_seconds = local.progress_seconds;
                 video.watched = local.watched;
             }
+            let podcast = !video.audio_only && self.settings.peek().plays_as_podcast(&video);
+            self.podcast_audio.set(podcast.then(|| video.id.clone()));
             self.active_video.set(Some(video));
+            if podcast {
+                self.show_podcast_toast();
+            }
             return;
         }
         self.active_video.set(Some(video));
@@ -416,6 +429,7 @@ impl AppState {
     pub fn stop_playback(mut self) {
         self.flush_progress();
         self.active_video.set(None);
+        self.podcast_audio.set(None);
         self.active_captions.set(Vec::new());
         self.selected_caption.set(None);
         self.captions_enabled.set(false);
@@ -424,6 +438,23 @@ impl AppState {
         self.active_preview_frames.set(None);
         self.active_audio_tracks.set(Vec::new());
         self.selected_audio_track.set(None);
+        // Its sheet goes with the player, and would open over the next video.
+        self.sleep_timer_open.set(false);
+    }
+
+    /// Pause whatever is playing in this many minutes. The page keeps the time
+    /// (`assets/tawny_sleep_timer.js`), so it runs with the screen off too.
+    pub fn start_sleep_timer(mut self, minutes: u64) {
+        self.settings.write().sleep_timer_minutes = minutes;
+        let _ = document::eval(&format!("window.TawnySleepTimer?.start({minutes});"));
+        self.sleep_timer_open.set(false);
+        self.show_toast(format!("Pausing in {minutes} minutes"), Color::Neutral);
+    }
+
+    pub fn cancel_sleep_timer(mut self) {
+        let _ = document::eval("window.TawnySleepTimer?.cancel();");
+        self.sleep_timer_open.set(false);
+        self.show_toast("Sleep timer off", Color::Neutral);
     }
 
     /// Discard account state without saving playback progress to a deleted
@@ -606,16 +637,46 @@ impl AppState {
 
     /// Play this video without its video stream, and remember that choice for
     /// this video specifically.
-    pub fn set_audio_only(self, video: &Video, audio_only: bool) -> bool {
+    pub fn set_audio_only(mut self, video: &Video, audio_only: bool) {
+        self.podcast_audio.set(None);
+        if self.settings.peek().podcasts_as_audio {
+            self.settings.write().learn_podcast(video, audio_only);
+        }
         if video.audio_only == audio_only {
-            return false;
+            return;
         }
         self.apply_to_videos(&video.id, move |video| video.audio_only = audio_only);
         self.save_one_progress(&Video {
             audio_only,
             ..video.clone()
         });
-        true
+    }
+
+    /// Whether this video plays without its picture, by the viewer's choice or
+    /// because it was taken for a podcast.
+    pub fn plays_audio_only(self, video: &Video) -> bool {
+        video.audio_only || self.podcast_audio.read().as_deref() == Some(video.id.as_str())
+    }
+
+    /// Say why there is no picture, with the way to get it back.
+    fn show_podcast_toast(mut self) {
+        let Some(toaster) = *self.toaster.peek() else {
+            return;
+        };
+        self.toast_revision += 1;
+        self.undo_removal.set(None);
+        let id = toaster.show(
+            ToastOptions::new("Playing as a podcast, without the picture")
+                .duration(ToastDuration::Long)
+                .replace()
+                .action("Show picture", move || {
+                    let playing = self.active_video.peek().clone();
+                    if let Some(video) = playing.filter(|video| self.plays_audio_only(video)) {
+                        self.set_audio_only(&video, false);
+                    }
+                }),
+        );
+        self.last_toast.set(Some(id));
     }
 
     pub fn mark_watched(self, video: &Video, watched: bool) {
@@ -2012,6 +2073,7 @@ pub fn AppStateProvider(children: Element) -> Element {
         share_with_timestamp: Signal::new(false),
         share_timestamp_seconds: Signal::new(0),
         active_video: Signal::new(None),
+        podcast_audio: Signal::new(None),
         active_captions: Signal::new(Vec::new()),
         selected_caption: Signal::new(None),
         captions_enabled: Signal::new(false),
@@ -2023,6 +2085,8 @@ pub fn AppStateProvider(children: Element) -> Element {
         syncing: Signal::new(false),
         feed_reselected: Signal::new(0),
         chapters_sheet_open: Signal::new(false),
+        sleep_timer_open: Signal::new(false),
+        sleep_seconds_left: Signal::new(None),
         run_back_stack: Signal::new(Vec::new()),
         feed_filter: Signal::new(FeedFilter::All),
         explore_filter: Signal::new(crate::models::ExploreFilter::All),

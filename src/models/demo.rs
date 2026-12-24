@@ -109,6 +109,7 @@ impl DemoLibrary {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             },
             Video {
                 id: "M7lc1UVf-VE".into(),
@@ -125,6 +126,7 @@ impl DemoLibrary {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             },
             Video {
                 id: "ysz5S6PUM-U".into(),
@@ -141,6 +143,7 @@ impl DemoLibrary {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             },
             Video {
                 id: "jNQXAC9IVRw".into(),
@@ -157,6 +160,7 @@ impl DemoLibrary {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             },
             Video {
                 id: "dQw4w9WgXcQ".into(),
@@ -173,6 +177,7 @@ impl DemoLibrary {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             },
             Video {
                 id: "ScMzIvxBSi4".into(),
@@ -189,6 +194,7 @@ impl DemoLibrary {
                 is_short: false,
                 audio_only: false,
                 channel_avatar_url: None,
+                podcast: Default::default(),
             },
         ];
 

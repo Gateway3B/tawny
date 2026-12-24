@@ -78,7 +78,9 @@ src/db/                 Connection and schema sync
 src/api/                Server functions by area: catalog, playback, feed, account, library
 src/server/             AppServerState, the server's engine: ytdlp, youtube (normalizing),
                         resolve, proxy, segments, store, browse, feed, websub, viewer,
-                        topics (group suggestions from a small embedding model)
+                        topics (group suggestions from a small embedding model),
+                        podcasts (which videos are episodes), watch_page (details
+                        rustypipe cannot read)
 src/models/             Types shared by client and server
 src/components/         Screens and the shell; player.rs is the persistent player
 src/cache.rs            use_persistent_signal (per-device settings)
@@ -93,6 +95,7 @@ src/video_export.rs     Android: writing an exported download into Download/Tawn
 src/android_plugin.rs   Android: calling Tawny's Kotlin classes (android/localstreams) over JNI
 src/subscriptions_io.rs Importing and exporting subscription lists
 assets/                 tawny_transport.js and tawny_player_controls.js (the player's JS side),
+                        tawny_sleep_timer.js (the sleep and screen-off timers),
                         tawny_downloads.js (Shaka offline storage for downloads),
                         tawny_export.js (a download as one MP4 file)
 database/schema/        One .surql file per table (desired state, not migrations)
