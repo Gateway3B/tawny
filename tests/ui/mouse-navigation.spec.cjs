@@ -34,7 +34,7 @@ test("mouse Back and Forward traverse the same page history without duplicate st
     .getByRole("button", { name: "Playlists", exact: true })
     .click();
   await expect(appPage).toHaveURL(/\/playlists$/);
-  await appPage.getByRole("button", { name: "Settings", exact: true }).click();
+  await appPage.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(appPage).toHaveURL(/\/settings$/);
   await sideButton(appPage, 3);
   await expect(appPage).toHaveURL(/\/playlists$/);

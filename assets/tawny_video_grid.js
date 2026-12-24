@@ -23,6 +23,7 @@
   const exitTiming = { duration: 180, easing: "cubic-bezier(0.3, 0, 1, 1)", fill: "forwards" };
   const containsCards = (node) =>
     node.nodeType === 1 &&
+    !node.matches(".video-card-ghost") &&
     (node.matches(".video-card-frame, .video-grid, .video-grid-motion") ||
       node.querySelector(".video-card-frame, .video-grid"));
 
@@ -75,7 +76,8 @@
   // The removed card fades where it was, over the cards closing the gap.
   function fadeOut(grid, node, was, shift) {
     const ghost = node.cloneNode(true);
-    ghost.classList.remove("video-card-frame");
+    // Still a `.video-card-frame`: that class is what lays the card out, and
+    // without it g3-ui's own desktop swipe buttons came up beside the picture.
     ghost.classList.add("video-card-ghost");
     ghost.removeAttribute("data-scroll-anchor");
     ghost.setAttribute("aria-hidden", "true");
@@ -117,7 +119,7 @@
       const top = contentTop(grid, scroller);
       const cards = new Map(
         [...grid.children]
-          .filter((node) => node.matches(".video-card-frame"))
+          .filter((node) => node.matches(".video-card-frame:not(.video-card-ghost)"))
           .map((node) => [
             node,
             {

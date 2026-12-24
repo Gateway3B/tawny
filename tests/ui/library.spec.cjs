@@ -180,9 +180,11 @@ test.describe("Tawny library interactions", () => {
     const x = box.x + box.width * 0.3;
     const y = box.y + 80;
     const offset = () =>
-      row.evaluate(
-        (element) => parseFloat(element.style.getPropertyValue("--g3-swipe-offset")) || 0,
-      );
+      row
+        .locator("> .g3-swipe-content")
+        .evaluate(
+          (element) => parseFloat(element.style.getPropertyValue("--g3-swipe-offset")) || 0,
+        );
 
     await touch("touchStart", x, y);
     for (let step = 1; step <= 16; step += 1) {

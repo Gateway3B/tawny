@@ -45,7 +45,7 @@ async function openGrid(page, count = 6) {
 const cardAnimations = (page) =>
   page.evaluate(
     () =>
-      [...document.querySelectorAll(".video-card-frame")].filter(
+      [...document.querySelectorAll(".video-card-frame:not(.video-card-ghost)")].filter(
         (node) => node.getAnimations().length,
       ).length,
   );
@@ -72,6 +72,26 @@ test("a removal the reader asked for closes the gap and fades the card out", asy
   expect(result.ghosts).toBe(1);
   await expect(page.locator(".video-card-ghost")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+test("the fading copy keeps the card's class, and with it the card's layout", async ({ page }) => {
+  // Without it, g3-ui's desktop swipe buttons came up beside the picture.
+  await openGrid(page);
+  await page.addStyleTag({
+    content:
+      ".swipe-buttons { display: block } .video-card-frame > .swipe-buttons { display: none }",
+  });
+  const shown = await page.evaluate(async () => {
+    const removed = document.querySelector('[data-scroll-anchor="v0"]');
+    const buttons = document.createElement("div");
+    buttons.className = "swipe-buttons";
+    removed.append(buttons);
+    window.ask("v0");
+    removed.remove();
+    await window.frames();
+    return getComputedStyle(document.querySelector(".video-card-ghost > .swipe-buttons")).display;
+  });
+  expect(shown).toBe("none");
 });
 
 test("undo puts the card back and makes room for it", async ({ page }) => {
