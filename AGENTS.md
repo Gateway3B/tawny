@@ -21,10 +21,10 @@ built on the **g3 stack** (the same shape as
 | Piece | Version | Reference |
 | --- | --- | --- |
 | Dioxus (fullstack, router) | 0.8.0-alpha.3 from the Gateway3B fork, pinned `=` | [docs/dioxus/](docs/dioxus/README.md), [dioxuslabs.com/learn/0.7](https://dioxuslabs.com/learn/0.7/) |
-| g3-ui (components, theme) | 0.9 | [docs/g3-ui.md](docs/g3-ui.md) |
+| g3-ui (components, theme) | 0.10 | [docs/g3-ui.md](docs/g3-ui.md) |
 | g3-route-transitions (navigation) | 0.7 | [docs/navigation.md](docs/navigation.md) |
 | g3-native-plugins (media, storage, back button) | 0.7 | [docs/mobile.md](docs/mobile.md) |
-| g3-auth (session guard, `#[public]`, record ids) | 0.7 | [docs/authentication.md](docs/authentication.md) |
+| g3-auth (session guard, `#[public]`, record ids) | 0.9 | [docs/authentication.md](docs/authentication.md) |
 | g3-cache (client and server caches) | 0.3 | [docs/architecture.md](docs/architecture.md#data-on-the-client) |
 | SurrealDB + SurrealKit | 4.1.2 / 1.0.0-rc.1 | [database/README.md](database/README.md) |
 | rustypipe (YouTube extraction) | 0.11 | [docs/youtube.md](docs/youtube.md) |

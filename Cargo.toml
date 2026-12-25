@@ -1,6 +1,6 @@
 [package]
 name = "tawny"
-version = "0.1.38"
+version = "0.1.39"
 authors = ["Matthew Weisfeld <matthewedwardweisfeld@gmail.com>"]
 edition = "2024"
 rust-version = "1.95"
@@ -17,11 +17,11 @@ members = ["crates/tawny-sabr"]
 dioxus = { version = "=0.8.0-alpha.4", features = ["router", "fullstack"] }
 dioxus-fullstack = "=0.8.0-alpha.4"
 dioxus-icons = "=0.2.0-alpha.4"
-g3-route-transitions = { version = "0.7", features = ["native-back"] }
-g3-native-plugins = { version = "0.7.1", features = ["external-url", "appearance", "back-button", "clipboard", "deep-links", "file-sharing", "media", "safe-area", "storage"] }
-g3-ui = { version = "0.9", features = ["transitions"] }
-g3-auth = { version = "0.8.1", features = ["record-id"] }
-g3-cache = "0.3"
+g3-route-transitions = { version = "0.7.2", features = ["native-back"] }
+g3-native-plugins = { version = "0.7.2", features = ["external-url", "appearance", "back-button", "clipboard", "deep-links", "file-sharing", "media", "safe-area", "storage"] }
+g3-ui = { version = "0.10", features = ["transitions"] }
+g3-auth = { version = "0.9", features = ["record-id"] }
+g3-cache = "0.3.1"
 manganis = "=0.8.0-alpha.4"
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.140"
