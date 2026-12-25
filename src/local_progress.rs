@@ -16,6 +16,10 @@ const LIMIT: usize = 300;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LocalProgress {
+    /// The account whose positions these are. None before the first one is
+    /// known, and in what a version without this field stored.
+    #[serde(default)]
+    owner: Option<String>,
     /// The latest position of each video, most recently recorded last.
     positions: Vec<VideoProgress>,
     /// Videos whose latest position the server has not taken yet.
@@ -23,6 +27,19 @@ pub struct LocalProgress {
 }
 
 impl LocalProgress {
+    pub fn belongs_to(&self, owner: &str) -> bool {
+        self.owner.as_deref() == Some(owner)
+    }
+
+    /// Makes these the positions of `owner`. Those of another account go:
+    /// this one would resume from them, and send the unsent ones as its own.
+    pub fn hand_to(&mut self, owner: &str) {
+        if self.owner.is_some() && !self.belongs_to(owner) {
+            *self = Self::default();
+        }
+        self.owner = Some(owner.to_owned());
+    }
+
     /// Keeps `progress` as the video's latest position, owed to the server.
     pub fn record(&mut self, progress: VideoProgress) {
         let id = progress.video_id.clone();
@@ -101,6 +118,22 @@ mod tests {
         local.record(at("a", 20));
         local.mark_sent(&sending);
         assert_eq!(local.unsent(), vec![at("a", 20)]);
+    }
+
+    #[test]
+    fn another_account_starts_without_positions() {
+        // Stored by a version that did not know whose they were.
+        let mut local: LocalProgress =
+            serde_json::from_str(r#"{"positions":[],"unsent":[]}"#).unwrap();
+        local.record(at("a", 10));
+        local.hand_to("first");
+        assert!(local.belongs_to("first"));
+        assert_eq!(local.unsent(), vec![at("a", 10)]);
+
+        local.hand_to("second");
+        assert!(local.belongs_to("second"));
+        assert!(local.get("a").is_none());
+        assert!(local.unsent().is_empty());
     }
 
     #[test]

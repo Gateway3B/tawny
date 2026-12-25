@@ -903,6 +903,13 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   color: #fff;
   text-align: center;
 }
+#tawny-player-media::-webkit-media-text-track-container {
+  transform: translateY(-0.75rem);
+  transition: transform 160ms ease;
+}
+.persistent-player-stage:has(.tawny-player-controls.controls-visible) #tawny-player-media::-webkit-media-text-track-container {
+  transform: translateY(-4.25rem);
+}
 .tawny-player-controls, .player-controls-scrim, .player-controls-top, .player-controls-center, .player-controls-bottom {
   position: absolute;
 }

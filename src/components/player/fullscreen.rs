@@ -1,8 +1,12 @@
 use dioxus::prelude::*;
 
 fn set_window_fullscreen(enabled: bool) {
+    // Not on a Mac: WebKit opens a full-screen window of its own there, and
+    // taking this one along ended both.
     #[cfg(all(feature = "desktop", not(feature = "mobile")))]
-    dioxus::desktop::window().set_fullscreen(enabled);
+    if !cfg!(target_os = "macos") {
+        dioxus::desktop::window().set_fullscreen(enabled);
+    }
 
     #[cfg(not(all(feature = "desktop", not(feature = "mobile"))))]
     let _ = enabled;

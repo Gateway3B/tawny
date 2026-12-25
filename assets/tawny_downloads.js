@@ -157,7 +157,8 @@
       fuzzFactor: 0.5,
       timeout: 0,
       stallTimeout: 15000,
-      connectionTimeout: 15000,
+      // Past the proxy's patience with a refused request, as in the player.
+      connectionTimeout: 20000,
     };
   }
 

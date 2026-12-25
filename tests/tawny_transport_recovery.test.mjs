@@ -659,6 +659,34 @@ test("a renewed stream keeps the audio language that was playing", async () => {
   await h.transport.detach(h.video);
 });
 
+test("a renewed stream keeps the speed chosen since the video opened", async () => {
+  const h = harness(async () => ({ ok: true, json: async () => session("renewed") }));
+  await h.transport.attach(h.video, session(), {
+    videoId: "video",
+    refreshUrl: "/renew",
+    playbackRate: 1,
+  });
+  // As the controls set it. Shaka holds the rate at zero while it buffers,
+  // which is when a stream usually fails.
+  h.video.defaultPlaybackRate = 1.25;
+  h.video.playbackRate = 0;
+  h.fail();
+  await h.settle();
+  assert.equal(h.players.length, 2);
+  assert.equal(h.video.playbackRate, 1.25);
+  assert.equal(h.video.defaultPlaybackRate, 1.25);
+  await h.transport.detach(h.video);
+});
+
+test("a new video plays at its own speed, not the last video's", async () => {
+  const h = harness();
+  await h.transport.attach(h.video, session(), { videoId: "first", playbackRate: 1 });
+  h.video.defaultPlaybackRate = 2;
+  await h.transport.attach(h.video, session("second"), { videoId: "second", playbackRate: 1.5 });
+  assert.equal(h.video.playbackRate, 1.5);
+  await h.transport.detach(h.video);
+});
+
 test("a new video starts from the settings' language, not the last video's", async () => {
   const h = harness();
   await h.transport.attach(h.video, session(), {

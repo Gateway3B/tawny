@@ -29,14 +29,77 @@ pub(crate) fn locate_ytdlp() -> Option<std::path::PathBuf> {
     } else {
         "yt-dlp"
     };
-    std::process::Command::new(name)
-        .arg("--version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .ok()
-        .filter(|status| status.success())
-        .map(|_| std::path::PathBuf::from(name))
+    std::iter::once(std::path::PathBuf::from(name))
+        .chain(install_dirs().into_iter().map(|dir| dir.join(name)))
+        .find(|binary| {
+            ytdlp_command(binary)
+                .as_std_mut()
+                .arg("--version")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        })
+}
+
+/// Where Homebrew, MacPorts and pip put a command on a Mac. The Finder starts
+/// an app with a `PATH` that has none of them.
+fn install_dirs() -> Vec<std::path::PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .chain(
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/bin")),
+        )
+        .collect()
+}
+
+/// Runs `yt-dlp` with its own folder and [`install_dirs`] on the `PATH`, for the
+/// JavaScript runtime it looks for there. Without one the `visionos` client
+/// still answers, but `tv_samsung` has no video at all, which leaves little to
+/// fall back to at a bot check.
+fn ytdlp_command(binary: &std::path::Path) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(binary);
+    let own = binary.parent().filter(|dir| dir.is_absolute());
+    let added = own
+        .map(std::path::Path::to_path_buf)
+        .into_iter()
+        .chain(install_dirs())
+        .collect::<Vec<_>>();
+    if !added.is_empty() {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) = std::env::join_paths(std::env::split_paths(&path).chain(added)) {
+            command.env("PATH", path);
+        }
+    }
+    command
+}
+
+/// No `yt-dlp` to ask: the server's owner sets one up, and on a computer that
+/// keeps its own library the viewer installs it.
+fn no_extractor(on_this_computer: bool) -> PlaybackFailure {
+    if !on_this_computer {
+        return PlaybackFailure::new(
+            PlaybackFailureOrigin::Setup,
+            "The server has no extractor configured.",
+        )
+        .remedy("Set TAWNY_YTDLP_SERVICE_URL (or TAWNY_YTDLP_BIN) and restart the server.");
+    }
+    let install = if cfg!(target_os = "macos") {
+        "Install it (with Homebrew: brew install yt-dlp), then start Tawny again."
+    } else if cfg!(windows) {
+        "Install it (winget install yt-dlp), then start Tawny again."
+    } else {
+        "Install it, then start Tawny again."
+    };
+    PlaybackFailure::new(
+        PlaybackFailureOrigin::Setup,
+        "This computer needs yt-dlp to load videos.",
+    )
+    .remedy(install)
 }
 
 pub(crate) fn configured_ytdlp_po_provider_url() -> Option<String> {
@@ -106,10 +169,9 @@ const TOKENLESS_PLAYER_CLIENTS: [&str; 3] = ["visionos", "tv_samsung", "web_embe
 /// check, and the next client usually plays (the extractor sidecar does the
 /// same, `BOT_CHECK_FALLBACK_CLIENTS`). With none (a server whose
 /// provider container is down, or a desktop app's own backend, which has
-/// none), one run per client that needs no token. Node is enabled for
-/// YouTube's JavaScript challenges because it is the runtime a machine that
-/// builds Tawny already has; yt-dlp keeps Deno, its default, if that is
-/// installed instead.
+/// none), one run per client that needs no token. Node and Bun are enabled for
+/// YouTube's JavaScript challenges, whichever the machine has; yt-dlp prefers
+/// Deno, its default, which Homebrew installs with it.
 pub(crate) fn ytdlp_client_attempts(provider_url: Option<&str>) -> Vec<Vec<String>> {
     let tokenless = TOKENLESS_PLAYER_CLIENTS.iter().map(|client| {
         vec![
@@ -117,6 +179,8 @@ pub(crate) fn ytdlp_client_attempts(provider_url: Option<&str>) -> Vec<Vec<Strin
             format!("youtube:player_client={client}"),
             "--js-runtimes".into(),
             "node".into(),
+            "--js-runtimes".into(),
+            "bun".into(),
         ]
     });
     let Some(provider_url) = provider_url else {
@@ -376,7 +440,7 @@ impl AppServerState {
                 .ok_or_else(|| anyhow!("channel extractor is unavailable"))?;
             let output = tokio::time::timeout(
                 Duration::from_secs(40),
-                tokio::process::Command::new(binary)
+                ytdlp_command(binary)
                     .args([
                         "--flat-playlist",
                         "-J",
@@ -502,7 +566,7 @@ impl AppServerState {
         let Some(binary) = self.ytdlp_bin.as_ref() else {
             return Vec::new();
         };
-        let output = tokio::process::Command::new(binary)
+        let output = ytdlp_command(binary)
             .args([
                 "--flat-playlist",
                 "-J",
@@ -608,17 +672,15 @@ impl AppServerState {
             return self.ytdlp_service_formats(service_url, video_id).await;
         }
         let Some(binary) = self.ytdlp_bin.as_ref() else {
-            return Err(PlaybackFailure::new(
-                PlaybackFailureOrigin::Setup,
-                "The server has no extractor configured.",
-            )
-            .remedy("Set TAWNY_YTDLP_SERVICE_URL (or TAWNY_YTDLP_BIN) and restart the server."));
+            // An Android phone finds its streams itself and has no yt-dlp.
+            let on_this_computer = on_device().is_some() && !cfg!(target_os = "android");
+            return Err(no_extractor(on_this_computer));
         };
         let po_provider_url = self.reachable_ytdlp_po_provider_url().await;
         let mut failure = None;
         let mut answer = None;
         for attempt in ytdlp_client_attempts(po_provider_url) {
-            let mut command = tokio::process::Command::new(binary);
+            let mut command = ytdlp_command(binary);
             command.args([
                 "-J",
                 "--no-warnings",

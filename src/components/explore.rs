@@ -120,6 +120,8 @@ pub fn Explore() -> Element {
         remote.query.trim().eq_ignore_ascii_case(search().trim())
             && filter.narrows(results_filter())
     });
+    // The first results are on their way; until then the page shows saved ones.
+    let waiting = searching() && !searched_online;
     let has_next_page = searched_online
         && results
             .read()
@@ -246,14 +248,18 @@ pub fn Explore() -> Element {
                         debounce_ms: 0,
                         on_submit: run_search,
                     }
-                    if searching() {
+                    if waiting {
                         Spinner {}
                     }
                 }
                 if !needle.read().is_empty() {
                     Text { tone: TextTone::Secondary,
-                        "{result_count} results for “{search_value}”."
-                        if !searched_online { " Press Enter to search online." }
+                        if waiting && result_count == 0 {
+                            "Searching for “{search_value}”…"
+                        } else {
+                            "{result_count} results for “{search_value}”."
+                            if !searched_online && !waiting { " Press Enter to search online." }
+                        }
                     }
                 }
                 if !shown.read().channels.is_empty() {
@@ -278,13 +284,13 @@ pub fn Explore() -> Element {
                 if discovering {
                     DiscoverLists {}
                 } else {
-                    if loading {
+                    if loading || (waiting && result_count == 0) {
                         VideoGridSkeleton { count: 8 }
-                    } else {
+                    } else if result_count == 0 || !shown.read().videos.is_empty() {
                         VideoGrid { videos: shown.map(|shown| &shown.videos), empty_message: "No matches yet. Check the source connection or try another search.".to_string() }
                     }
                     InfiniteScroll {
-                        loading: searching(),
+                        loading: searching() && !waiting,
                         complete: remaining == 0 && !has_next_page,
                         on_load: load_more,
                     }

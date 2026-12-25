@@ -1418,9 +1418,9 @@ mod tests {
             ]
         );
         assert!(
-            tokenless.iter().all(
-                |attempt| attempt.ends_with(&["--js-runtimes".to_string(), "node".to_string()])
-            )
+            tokenless
+                .iter()
+                .all(|attempt| attempt[2..] == ["--js-runtimes", "node", "--js-runtimes", "bun"])
         );
         // Through the provider first, then the same tokenless clients for a
         // bot check.
@@ -1566,6 +1566,13 @@ mod tests {
             centered.contains("00:00:01.000 --> 00:00:03.000 line:90% align:center position:50%")
         );
         assert!(!centered.contains("align:start"));
+    }
+
+    #[test]
+    fn drops_the_blank_line_of_an_automatic_caption() {
+        let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n \n[music]\n\n00:00:03.000 --> 00:00:04.000\nHello";
+        let centered = center_vtt_cues(vtt);
+        assert!(centered.contains("position:50%\n[music]\n\n00:00:03.000"));
     }
 
     #[tokio::test]

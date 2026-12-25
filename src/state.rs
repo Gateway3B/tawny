@@ -157,6 +157,9 @@ pub struct AppState {
     /// downloads that failed. Picked in `components::BulkDownloadSheet`.
     pub bulk_download: Signal<Option<crate::downloads::BulkDownload>>,
     pub bulk_download_open: Signal<bool>,
+    /// A page to go to, asked for from where the router cannot be reached:
+    /// the sheets beside it (`components::AppOverlays`). The shell goes there.
+    pub requested_page: Signal<Option<crate::app::Route>>,
     pub share_with_timestamp: Signal<bool>,
     pub share_timestamp_seconds: Signal<u64>,
     pub active_video: Signal<Option<Video>>,
@@ -1982,7 +1985,7 @@ pub fn AppStateProvider(children: Element) -> Element {
     let session = use_session_provider();
     let settings = use_synced_persistent_signal("tawny-settings-v1", 250, AppSettings::default);
     // Written on every five-second tick, so it waits longer to persist.
-    let local_progress = use_persistent_signal(
+    let mut local_progress = use_persistent_signal(
         "tawny-progress-v1",
         3000,
         crate::local_progress::LocalProgress::default,
@@ -2005,6 +2008,17 @@ pub fn AppStateProvider(children: Element) -> Element {
                 spawn(g3_cache::set_cache_owner(None));
             }
             None => {}
+        }
+    });
+    // Runs again once the stored positions are read: they replace what the
+    // signal began with, owner and all.
+    use_effect(move || {
+        let Some(owner) = account.read().as_ref().map(|account| account.id.clone()) else {
+            return;
+        };
+        let known = local_progress.read().belongs_to(&owner);
+        if !known {
+            local_progress.write().hand_to(&owner);
         }
     });
 
@@ -2070,6 +2084,7 @@ pub fn AppStateProvider(children: Element) -> Element {
         download_open: Signal::new(false),
         bulk_download: Signal::new(None),
         bulk_download_open: Signal::new(false),
+        requested_page: Signal::new(None),
         share_with_timestamp: Signal::new(false),
         share_timestamp_seconds: Signal::new(0),
         active_video: Signal::new(None),

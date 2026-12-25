@@ -433,6 +433,17 @@ pub(crate) fn resumable_range_stream(
     .boxed()
 }
 
+/// Whether YouTube refuses a media request it will answer a little later. An
+/// HLS segment asked for in a burst gets a 401, not a 403: measured
+/// 2026-12-25, eight at a time met it after some 90 segments, and it was gone
+/// 1 to 3 s later. The player takes a 401 for final, so one ended a download.
+fn refused_for_now(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+    )
+}
+
 /// The pauses before each retry of a refused media request: about 16 s in
 /// all, past the longest warm-up measured, then the refusal goes to the player.
 pub(crate) const UPSTREAM_REFUSAL_WAITS_MS: [u64; 8] =
@@ -482,10 +493,7 @@ pub async fn playback_proxy(
         }
     };
     for wait_ms in UPSTREAM_REFUSAL_WAITS_MS {
-        if !matches!(
-            upstream.status(),
-            StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
-        ) {
+        if !refused_for_now(upstream.status()) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(wait_ms)).await;
@@ -753,5 +761,20 @@ mod original_audio_tests {
         // A media playlist has no variants at all.
         let media = "#EXTM3U\n#EXTINF:6.0,\nseg1.ts\n";
         assert_eq!(original_audio_variants(media), media);
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::{StatusCode, refused_for_now};
+
+    #[test]
+    fn waits_out_every_refusal_youtube_takes_back() {
+        for status in [401, 403, 429] {
+            assert!(refused_for_now(StatusCode::from_u16(status).unwrap()));
+        }
+        for status in [200, 206, 404, 410, 416, 500, 503] {
+            assert!(!refused_for_now(StatusCode::from_u16(status).unwrap()));
+        }
     }
 }

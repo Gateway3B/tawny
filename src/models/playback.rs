@@ -110,7 +110,7 @@ impl PlaybackFailureOrigin {
     pub fn label(self) -> &'static str {
         match self {
             Self::Youtube => "Blocked by YouTube",
-            Self::Setup => "Server setup problem",
+            Self::Setup => "Setup problem",
             Self::Bug => "Tawny bug",
             Self::Unknown => "Unrecognised error",
         }

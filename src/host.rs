@@ -17,10 +17,12 @@ pub fn launch() -> ! {
     // The window, as the native desktop build has it: Tawny's icon, and no menu bar on Windows.
     #[cfg(feature = "desktop")]
     let config = {
-        let window = dioxus::desktop::Config::new().with_icon(
-            dioxus::desktop::icon_from_memory(include_bytes!("../assets/icon/icon.ico"))
-                .expect("the bundled Tawny icon is valid"),
-        );
+        let window = dioxus::desktop::Config::new()
+            .with_window(dioxus::desktop::WindowBuilder::new().with_title("Tawny"))
+            .with_icon(
+                dioxus::desktop::icon_from_memory(include_bytes!("../assets/icon/icon.ico"))
+                    .expect("the bundled Tawny icon is valid"),
+            );
         #[cfg(target_os = "windows")]
         let window = window.with_menu(None);
         // Kept for `/__tawny/fullscreen`, which runs off the UI thread.
@@ -42,6 +44,13 @@ static WINDOW: std::sync::OnceLock<std::sync::Arc<dioxus::desktop::tao::window::
 #[cfg(feature = "desktop")]
 fn set_window_fullscreen(fullscreen: bool) -> Result<(), String> {
     use dioxus::desktop::tao::window::Fullscreen;
+
+    // WebKit opens a full-screen window of its own on a Mac. Taking this one
+    // along as well ended both: the video fell back into the page after a
+    // second or two.
+    if cfg!(target_os = "macos") {
+        return Ok(());
+    }
 
     let window = WINDOW
         .get()

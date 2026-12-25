@@ -559,6 +559,18 @@ html[data-mini-corner$="-left"] .persistent-player.mini {
   text-align: center;
 }
 
+/* Captions stand clear of the picture's edge, and of the seek bar while the
+   controls are up: the element knows nothing of controls that are not its own,
+   and put them underneath. */
+#tawny-player-media::-webkit-media-text-track-container {
+  transform: translateY(-0.75rem);
+  transition: transform 160ms ease;
+}
+.persistent-player-stage:has(.tawny-player-controls.controls-visible)
+  #tawny-player-media::-webkit-media-text-track-container {
+  transform: translateY(-4.25rem);
+}
+
 .tawny-player-controls,
 .player-controls-scrim,
 .player-controls-top,

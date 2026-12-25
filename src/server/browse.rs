@@ -494,8 +494,6 @@ impl AppServerState {
                 &videos_channel,
                 follow.is_some_and(|(subscribed, _)| subscribed),
             );
-            // The header parser uses metadata positions and can mistake the
-            // upload count for subscribers. About exposes a named field.
             if let Ok(info) = &info_result {
                 channel.subscriber_count = info
                     .subscriber_count

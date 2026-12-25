@@ -240,6 +240,9 @@ fn BackendSetupScreen(connecting: bool, on_saved: EventHandler<()>) -> Element {
 pub fn AccountSettings() -> Element {
     let session = use_session();
     let account = session.account.read();
+    // Known on the client only, like everything the page has saved.
+    let mut on_device = use_signal(|| false);
+    use_effect(move || on_device.set(server_url::uses_device_backend()));
 
     rsx! {
         if let Some(account) = account.as_ref() {
@@ -248,7 +251,9 @@ pub fn AccountSettings() -> Element {
             AccountForm { key: "{account.id}", account: account.clone() }
         } else {
             Card { title: "Account",
-                Text { tone: TextTone::Secondary, "Connecting to your server…" }
+                Text { tone: TextTone::Secondary,
+                    if on_device() { "Opening your library…" } else { "Connecting to your server…" }
+                }
             }
         }
     }
@@ -257,7 +262,6 @@ pub fn AccountSettings() -> Element {
 #[component]
 fn AccountForm(account: crate::models::Account) -> Element {
     let app_state = use_context::<AppState>();
-    let alerts = use_alert();
     let mut session = use_session();
     let email = use_signal(String::new);
     let mut password = use_signal(String::new);
@@ -265,10 +269,26 @@ fn AccountForm(account: crate::models::Account) -> Element {
     let mut busy = use_signal(|| false);
     let mut signing_in = use_signal(|| false);
     let registration_owner = account.id.clone();
-    let deletion_owner = account.id.clone();
     let sign_out_owner = account.id.clone();
     let is_guest = account.is_guest;
     let upgrade = is_guest && !signing_in();
+    let mut on_device = use_signal(|| false);
+    use_effect(move || on_device.set(server_url::uses_device_backend()));
+
+    // An account on this device's own server would work nowhere else, so its
+    // guest is offered none. Moving the library to a server is the card below.
+    if is_guest && on_device() {
+        return rsx! {
+            Card { title: "Account",
+                Stack {
+                    Text { tone: TextTone::Secondary,
+                        "Your library is on this device and needs no account."
+                    }
+                    DeleteAccount { owner: account.id, on_device: true, busy }
+                }
+            }
+        };
+    }
 
     rsx! {
         Card {
@@ -410,42 +430,66 @@ fn AccountForm(account: crate::models::Account) -> Element {
                     }
                 }
 
-                Button {
-                    fill: ButtonFill::Outline,
-                    color: Color::Danger,
-                    expand: ButtonExpand::Block,
-                    disabled: busy(),
-                    onclick: move |_| {
-                        if *busy.peek() || !session.matches(&deletion_owner) { return; }
-                        let reviewed_owner = deletion_owner.clone();
-                        busy.set(true);
-                        spawn(async move {
-                        if !alerts.confirm_destructive(
-                            "Delete account?",
-                            "This deletes your account, subscriptions, playlists, queue, history and watch progress from this server. Other devices will be signed out.",
-                            "Delete account",
-                        ).await { busy.set(false); return; }
-                        if !session.matches(&reviewed_owner) { return; }
-                        let result = delete_account(Some(reviewed_owner.clone())).await;
-                        if !session.matches(&reviewed_owner) { return; }
-                        match result {
-                            Ok(()) => {
-                                // Finish cleanup before forgetting the session
-                                // unmounts this form and cancels its task.
-                                g3_cache::set_cache_owner(None).await;
-                                if !session.matches(&reviewed_owner) { return; }
-                                app_state.forget_account();
-                                session.forget();
-                                reload_client();
-                            }
-                            Err(problem) => app_state.show_toast(readable(&problem.to_string()), Color::Danger),
-                        }
-                        busy.set(false);
-                        });
-                    },
-                    "Delete account"
-                }
+                DeleteAccount { owner: account.id, on_device: on_device(), busy }
             }
+        }
+    }
+}
+
+/// Deletes the account with everything it keeps, after asking.
+#[component]
+fn DeleteAccount(owner: String, on_device: bool, mut busy: Signal<bool>) -> Element {
+    let app_state = use_context::<AppState>();
+    let alerts = use_alert();
+    let mut session = use_session();
+    let (label, question, detail) = if on_device {
+        (
+            "Delete library",
+            "Delete library?",
+            "This deletes your subscriptions, playlists, queue, history and watch progress from this device.",
+        )
+    } else {
+        (
+            "Delete account",
+            "Delete account?",
+            "This deletes your account, subscriptions, playlists, queue, history and watch progress from this server. Other devices will be signed out.",
+        )
+    };
+
+    rsx! {
+        Button {
+            fill: ButtonFill::Outline,
+            color: Color::Danger,
+            expand: ButtonExpand::Block,
+            disabled: busy(),
+            onclick: move |_| {
+                if *busy.peek() || !session.matches(&owner) { return; }
+                let reviewed_owner = owner.clone();
+                busy.set(true);
+                spawn(async move {
+                    if !alerts.confirm_destructive(question, detail, label).await {
+                        busy.set(false);
+                        return;
+                    }
+                    if !session.matches(&reviewed_owner) { return; }
+                    let result = delete_account(Some(reviewed_owner.clone())).await;
+                    if !session.matches(&reviewed_owner) { return; }
+                    match result {
+                        Ok(()) => {
+                            // Finish cleanup before forgetting the session
+                            // unmounts this form and cancels its task.
+                            g3_cache::set_cache_owner(None).await;
+                            if !session.matches(&reviewed_owner) { return; }
+                            app_state.forget_account();
+                            session.forget();
+                            reload_client();
+                        }
+                        Err(problem) => app_state.show_toast(readable(&problem.to_string()), Color::Danger),
+                    }
+                    busy.set(false);
+                });
+            },
+            "{label}"
         }
     }
 }

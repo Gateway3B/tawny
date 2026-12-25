@@ -813,11 +813,14 @@
     // Likewise the picture auto quality stepped down to: a reload is often
     // the stall's own doing, and starting back at the top would repeat it.
     const steppedTo = steppedAutoHeight(video, options.videoId);
+    // And the speed chosen since: the options hold the one it was opened with.
+    const speed = chosenSpeed(video, options.videoId);
     const recoveryOptions = {
       ...options,
       startTime: resumeTime,
       ...(playing ? { preferredAudioLanguage: playing } : {}),
       ...(steppedTo ? { autoHeight: steppedTo } : {}),
+      ...(speed ? { playbackRate: speed } : {}),
     };
     // The element is rendered with `autoplay`, which starts it on its own as
     // soon as a new source has enough data, play() or not.
@@ -865,8 +868,9 @@
           await destroyRuntime(video);
           throw new Error("Playback changed");
         }
-        video.playbackRate = options.playbackRate || 1;
-        video.defaultPlaybackRate = options.playbackRate || 1;
+        video.playbackRate = recoveryOptions.playbackRate || 1;
+        video.defaultPlaybackRate = recoveryOptions.playbackRate || 1;
+        runtime.speedApplied = true;
         emit(video, "tawnytransportchange", sourceLabel(source));
         recordTransportEvent({
           phase: "playing",
@@ -965,7 +969,8 @@
       }
     }
     if (canRefresh(options) && video.__tawnyGeneration === generation) {
-      return refreshPlaybackSession(video, options, generation, resumeTime);
+      const { playbackRate } = recoveryOptions;
+      return refreshPlaybackSession(video, { ...options, playbackRate }, generation, resumeTime);
     }
     throw lastError;
   }
@@ -1106,6 +1111,15 @@
     if (typeof runtime.player.getVariantTracks !== "function") return null;
     const language = runtime.player.getVariantTracks().find((track) => track.active)?.language;
     return language && language !== "und" ? language : null;
+  }
+
+  /// The speed this video plays at, once its own has been applied. Read from
+  /// the default: Shaka holds the rate itself at zero while it buffers.
+  function chosenSpeed(video, videoId) {
+    const runtime = runtimes.get(video);
+    if (!videoId || !runtime?.speedApplied || runtime.options?.videoId !== videoId) return null;
+    const speed = Number(video.defaultPlaybackRate);
+    return Number.isFinite(speed) && speed > 0 ? speed : null;
   }
 
   function audioTrackState(video) {

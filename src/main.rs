@@ -140,10 +140,12 @@ fn launch_native() {
     // The window needs its own icon, including when run without dx's packager.
     // Embedding the ICO also makes Cargo relink when its Windows resource changes.
     #[cfg(all(feature = "desktop", not(feature = "mobile")))]
-    let config = config.with_icon(
-        dioxus::desktop::icon_from_memory(include_bytes!("../assets/icon/icon.ico"))
-            .expect("the bundled Tawny icon is valid"),
-    );
+    let config = config
+        .with_window(dioxus::desktop::WindowBuilder::new().with_title("Tawny"))
+        .with_icon(
+            dioxus::desktop::icon_from_memory(include_bytes!("../assets/icon/icon.ico"))
+                .expect("the bundled Tawny icon is valid"),
+        );
 
     #[cfg(all(feature = "desktop", not(feature = "mobile"), target_os = "windows"))]
     let config = config.with_menu(None);

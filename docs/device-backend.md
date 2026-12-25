@@ -90,7 +90,11 @@ the case beside an app. If the backend fails to start, every request answers
 - **Playback.** On Android the phone resolves streams itself
   (`local_streams`, see [on-device-playback.md](on-device-playback.md)), which
   is the first thing the player tries anyway. The desktop backend runs `yt-dlp`
-  from `PATH`; without one, videos do not play. With no PO-token provider it
+  from `PATH`, or on a Mac from where Homebrew, MacPorts or pip put it (the
+  Finder starts apps without those folders in `PATH`); without one, videos do
+  not play. `yt-dlp` looks for a JavaScript runtime in the same places: Deno,
+  which Homebrew installs with it, Node or Bun. Without one the second client
+  below has no video to offer. With no PO-token provider it
   asks yt-dlp for the `visionos` client, then `tv_samsung`, then
   `web_embedded` (HLS only), one run each: asked together, yt-dlp gives up on
   the whole run when the first client meets YouTube's bot check. A server whose

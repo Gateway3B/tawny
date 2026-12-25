@@ -376,13 +376,22 @@ pub fn DownloadButton(video: ReadSignal<Video>) -> Element {
             format!("{}%", (entry.progress * 100.0).floor() as u32),
         ),
         (Some(DownloadState::Queued), _) => (rsx! { Download { size: 17 } }, "Waiting".to_string()),
+        // The sheet it opens says why, and offers the qualities again.
+        (Some(DownloadState::Failed), _) => (
+            rsx! { RotateCw { size: 17 } },
+            "Download failed".to_string(),
+        ),
         _ => (rsx! { Download { size: 17 } }, "Download".to_string()),
     };
 
     rsx! {
         Button {
             fill: ButtonFill::Outline,
-            color: if state == Some(DownloadState::Done) { Color::Success } else { Color::Neutral },
+            color: match state {
+                Some(DownloadState::Done) => Color::Success,
+                Some(DownloadState::Failed) => Color::Danger,
+                _ => Color::Neutral,
+            },
             size: ControlSize::Sm,
             start: icon,
             onclick: open,
@@ -458,7 +467,7 @@ pub fn DownloadSheet() -> Element {
     });
     let show_all = use_callback(move |_: MouseEvent| {
         app_state.download_open.set(false);
-        spawn(animated_navigate(Route::Downloads {}));
+        app_state.requested_page.set(Some(Route::Downloads {}));
     });
     let remove = use_callback(move |_: MouseEvent| {
         app_state.download_open.set(false);

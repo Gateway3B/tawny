@@ -12,9 +12,12 @@ where
     }
 }
 
+/// Captions in the middle of the picture. A line of only spaces goes: YouTube's
+/// automatic captions begin with one, which drew the box twice as high.
 pub(crate) fn center_vtt_cues(input: &str) -> String {
     input
         .lines()
+        .filter(|line| line.is_empty() || !line.trim().is_empty())
         .map(|line| {
             if !line.contains("-->") {
                 return line.to_string();
@@ -38,6 +41,9 @@ pub(crate) fn best_thumbnail(thumbnails: &[rustypipe::model::Thumbnail]) -> Opti
         .map(|thumbnail| thumbnail.url.clone())
 }
 
+/// A channel as its page's header describes it, without the subscribers: the
+/// header parser goes by position and can take the number of uploads for them.
+/// The channel's About names the field, see `store_subscriber_count`.
 pub(crate) fn rusty_channel_to_channel<T>(channel: &RustyChannel<T>, subscribed: bool) -> Channel {
     Channel {
         id: channel.id.clone(),
@@ -49,10 +55,7 @@ pub(crate) fn rusty_channel_to_channel<T>(channel: &RustyChannel<T>, subscribed:
             )
         }),
         avatar_url: best_thumbnail(&channel.avatar),
-        subscriber_count: channel
-            .subscriber_count
-            .map(|count| compact_count(count as i64, ""))
-            .unwrap_or_default(),
+        subscriber_count: String::new(),
         subscribed,
         description: channel.description.clone(),
         banner_url: best_thumbnail(&channel.banner),

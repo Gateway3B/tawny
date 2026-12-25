@@ -26,6 +26,23 @@ fn section_label(route: &Route) -> &'static str {
     }
 }
 
+/// Goes to the page a sheet beside the router asked for
+/// ([`AppState::requested_page`]); navigating from there itself panics.
+#[component]
+fn RequestedPage() -> Element {
+    let mut app_state = use_context::<AppState>();
+    use_effect(move || {
+        if app_state.requested_page.read().is_none() {
+            return;
+        }
+        if let Some(route) = app_state.requested_page.take() {
+            spawn(animated_navigate(route));
+        }
+    });
+
+    rsx! {}
+}
+
 /// Installs the shared native-Back/router integration. Tawny keeps only its
 /// app-specific overlay priority on the standard DOM events; the library owns
 /// the actual Dioxus pop and transition handshake.
@@ -386,6 +403,7 @@ fn ShellContent() -> Element {
         SleepTimers {}
         crate::youtube_links::YoutubeLinkReceiver {}
         ToasterBridge {}
+        RequestedPage {}
         super::UpdatePrompt {}
         // Keyed by the route so arriving at a page is a mount.
         {rsx! { ScrollMemory { key: "{route_path}", path: route_path.clone() } }}
